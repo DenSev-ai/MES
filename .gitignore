@@ -1,0 +1,32 @@
+# Служебные и временные файлы
+~$*
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+
+# ОС и IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Секреты и локальные настройки
+.env
+.env.*
+secrets/
+*.key
+*.pem
+*.pfx
+credentials*
+
+# Экспорт и архивы
+*.zip
+*.7z
+*.rar
+exports/
+
+# Рабочие файлы
+_tools/
