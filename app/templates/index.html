@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}MES — главная{% endblock %}
+{% block content %}
+{% set messages = {
+  "business_created": "Бизнес создан и выбран активным.",
+  "business_selected": "Активный бизнес изменён.",
+  "backup_daily": "Резервная копия создана.",
+  "backup_manual": "Резервная копия создана вручную.",
+  "backup_skipped_no_changes": "Изменений не было — копия не создавалась.",
+  "backup_skipped_no_disk": "Внешний носитель не подключён — копия не создана.",
+  "backup_none": "Нет архива для проверки.",
+  "backup_verified": "Проверка восстановления пройдена.",
+  "backup_verify_failed": "Проверка восстановления не пройдена."
+} %}
+{% if message %}
+  <div class="banner">{{ messages.get(message, message) }}</div>
+{% endif %}
+
+<section class="grid">
+  <div class="card">
+    <h2>Активный бизнес</h2>
+    {% if active %}
+      <p><strong>{{ active["name"] }}</strong> · {{ active["city"] }}</p>
+      <p class="muted">Срок хранения: {{ active["retention_days"] }} дн. ·
+        Уведомление РКН: {{ "подтверждено" if active["rkn_notice_confirmed_at"] else "не подтверждено" }}</p>
+      <p>Групп в учёте: {{ groups_count }}</p>
+    {% else %}
+      <p>Бизнес ещё не создан. <a href="/businesses/new">Создать бизнес</a></p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Хранилище</h2>
+    <p>БД: {{ storage.db_mb }} МБ · файлы: {{ storage.files_mb }} МБ · журналы: {{ storage.logs_mb }} МБ</p>
+    <p>Всего: {{ storage.total_mb }} МБ из {{ storage.limit_mb }} МБ ({{ storage.percent }} %)</p>
+    {% if storage.warning %}<p class="warn">Приближение к лимиту хранилища.</p>{% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Резервное копирование</h2>
+    <p class="muted">Внешний носитель: {{ backup_dir }}</p>
+    {% if last_backup %}
+      <p>Последняя запись: <strong>{{ last_backup["kind"] }}</strong> · {{ last_backup["finished_at"] or last_backup["started_at"] }}</p>
+      {% if last_backup["archive_path"] %}<p class="muted">{{ last_backup["archive_path"] }}</p>{% endif %}
+      {% if last_backup["verify_at"] %}<p>Проверка: {{ last_backup["verify_at"] }}</p>{% endif %}
+    {% else %}
+      <p>Записей о копировании нет.</p>
+    {% endif %}
+    <form method="post" action="/backup/run"><button type="submit">Создать копию сейчас</button></form>
+    <form method="post" action="/backup/verify"><button type="submit">Проверить восстановление</button></form>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Бизнесы</h2>
+  {% if businesses %}
+  <table>
+    <thead><tr><th>ID</th><th>Название</th><th>Город</th><th>Владелец</th><th>Срок</th><th></th></tr></thead>
+    <tbody>
+    {% for business in businesses %}
+      <tr>
+        <td>{{ business["id"] }}</td>
+        <td>{{ business["name"] }}</td>
+        <td>{{ business["city"] }}</td>
+        <td>{{ business["owner_name"] }}</td>
+        <td>{{ business["retention_days"] }} дн.</td>
+        <td>
+          <form method="post" action="/businesses/{{ business['id'] }}/select">
+            <button type="submit" {% if active and active["id"] == business["id"] %}disabled{% endif %}>Выбрать</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p>Список пуст.</p>
+  {% endif %}
+</section>
+
+<section class="grid">
+  <div class="card">
+    <h2>Модули</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Назначение</th><th>Версия</th><th>Состояние</th></tr></thead>
+      <tbody>
+      {% for module in modules %}
+        <tr><td><code>{{ module.id }}</code></td><td>{{ module.title }}</td><td>{{ module.version }}</td><td>{{ module.state }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">Схема БД: версия {{ schema_version }}</p>
+  </div>
+
+  <div class="card">
+    <h2>Последние события</h2>
+    {% if logs %}
+      <table>
+        <thead><tr><th>Время</th><th>Уровень</th><th>Модуль</th><th>Сообщение</th></tr></thead>
+        <tbody>
+        {% for log in logs %}
+          <tr><td>{{ log["at"] }}</td><td>{{ log["level"] }}</td><td>{{ log["module"] }}</td><td>{{ log["message"] }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>Событий пока нет.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

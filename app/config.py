@@ -1,0 +1,86 @@
+"""Конфигурация приложения.
+
+Значения по умолчанию соответствуют согласованной архитектуре (MES-D113):
+локальный сервер на 127.0.0.1, порт 8765 (A-07), данные в ./data.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_PORT = 8765
+DEFAULT_HOST = "127.0.0.1"
+
+
+def _env_path(name: str, default: Path) -> Path:
+    raw = os.environ.get(name)
+    return Path(raw).expanduser().resolve() if raw else default.resolve()
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Настройки запуска и путей. Не содержит секретов."""
+
+    base_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent)
+    host: str = DEFAULT_HOST
+    port: int = DEFAULT_PORT
+    timezone: str = "Europe/Moscow"
+    db_filename: str = "mes.sqlite3"
+    storage_limit_mb: int = 2048
+    log_level: str = "info"
+
+    @property
+    def data_dir(self) -> Path:
+        return _env_path("MES_DATA_DIR", self.base_dir / "data")
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / self.db_filename
+
+    @property
+    def files_dir(self) -> Path:
+        return self.data_dir / "files"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+    @property
+    def secrets_path(self) -> Path:
+        return self.data_dir / "secrets.bin"
+
+    @property
+    def migrations_dir(self) -> Path:
+        return self.base_dir / "app" / "infra" / "migrations"
+
+    @property
+    def templates_dir(self) -> Path:
+        return self.base_dir / "app" / "templates"
+
+    @property
+    def static_dir(self) -> Path:
+        return self.base_dir / "app" / "static"
+
+    @property
+    def backup_dir(self) -> Path:
+        """Каталог резервных копий (внешний диск, MES-D108).
+
+        MES_BACKUP_DIR задаёт путь; по умолчанию — <base>/backups_local,
+        что при работе обязательно должно указывать на внешний носитель.
+        """
+        return _env_path("MES_BACKUP_DIR", self.base_dir / "backups_local")
+
+    def ensure_dirs(self) -> None:
+        for path in (self.data_dir, self.files_dir, self.logs_dir):
+            path.mkdir(parents=True, exist_ok=True)
+
+
+settings = Settings()
+
+
+def load_settings() -> Settings:
+    """Возвращает настройки и создаёт рабочие каталоги."""
+    settings.ensure_dirs()
+    return settings

@@ -1,0 +1,92 @@
+:root {
+  --bg: #f5f6f8;
+  --card: #ffffff;
+  --text: #1f2328;
+  --muted: #6b7280;
+  --line: #d9dde3;
+  --accent: #1f6feb;
+  --warn: #9a6700;
+  --error: #b42318;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 "Segoe UI", Arial, sans-serif;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  background: #16202b;
+  color: #fff;
+}
+
+.topbar a { color: #d6e4ff; text-decoration: none; margin-left: 16px; }
+.topbar a:hover { text-decoration: underline; }
+.brand { font-weight: 600; letter-spacing: 0.3px; }
+
+main { padding: 20px 24px 40px; max-width: 1200px; margin: 0 auto; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.card.narrow { max-width: 640px; }
+.card h2 { margin: 0 0 12px; font-size: 16px; }
+
+table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+code { background: #eef1f5; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+
+input, button {
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+
+input { width: 100%; margin-top: 4px; background: #fff; }
+label { display: block; margin-bottom: 12px; }
+
+button {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  margin: 4px 6px 4px 0;
+}
+button:disabled { background: #9db8e8; cursor: default; }
+button:hover:not(:disabled) { background: #1a5fcc; }
+
+.banner {
+  background: #e7f3ff;
+  border: 1px solid #b6d4ff;
+  color: #123c70;
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+.banner.error { background: #fdecea; border-color: #f5c2bd; color: var(--error); }
+
+.muted { color: var(--muted); font-size: 12px; }
+.warn { color: var(--warn); font-weight: 600; }
+
+.footer {
+  padding: 12px 24px;
+  color: var(--muted);
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}

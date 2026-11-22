@@ -30,3 +30,17 @@ exports/
 
 # Рабочие файлы
 _tools/
+
+# Приложение MES: данные, окружение, кэш
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.mesbk
+_commit_msg.txt
+

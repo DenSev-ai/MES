@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}MES — новый бизнес{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h2>Новый бизнес</h2>
+  {% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+  <form method="post" action="/businesses">
+    {% if owners_count %}
+      <label>ID существующего владельца (необязательно)
+        <input type="number" name="owner_id" min="1" placeholder="например, 1">
+      </label>
+      <p class="muted">Если поле заполнено, новые данные владельца ниже игнорируются.</p>
+    {% endif %}
+    <label>Имя владельца
+      <input type="text" name="owner_name" maxlength="200" placeholder="Имя или наименование">
+    </label>
+    <label>Контакт владельца (необязательно)
+      <input type="text" name="owner_contact" maxlength="200" placeholder="Телефон или иное">
+    </label>
+    <label>Название бизнеса
+      <input type="text" name="name" maxlength="200" required placeholder="Например, БАБА-КЛАВА">
+    </label>
+    <label>Город
+      <input type="text" name="city" maxlength="100" required value="Севастополь">
+    </label>
+    <label>Направление деятельности (необязательно)
+      <input type="text" name="activity" maxlength="200" placeholder="Детские развивающие занятия">
+    </label>
+    <label>Срок хранения данных, дней
+      <input type="number" name="retention_days" min="1" max="3650" value="30">
+    </label>
+    <p class="muted">Основание обработки для «БАБА-КЛАВА» — согласия; уведомление РКН подтверждается отдельно.</p>
+    <button type="submit">Создать бизнес</button>
+  </form>
+</section>
+{% endblock %}

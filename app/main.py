@@ -1,0 +1,53 @@
+"""Точка входа приложения MES (этап 1 «Каркас»).
+
+Сервер слушает только 127.0.0.1 (MES-D090). Миграции применяются при старте,
+затем выполняется догоняющий запуск задач (MES-D106) и стартует планировщик.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+from .config import load_settings
+from .infra.clock import clock
+from .infra.db import connect
+from .infra.logging import Journal
+from .infra.migrate import apply_migrations
+from .scheduler import build_scheduler, catch_up
+from .web.routes import router
+
+settings = load_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.settings = settings
+    conn = connect(settings.db_path)
+    try:
+        applied = apply_migrations(conn, settings.migrations_dir)
+        journal = Journal(conn, settings.logs_dir, clock)
+        if applied:
+            journal.tech("info", "MOD-SETTINGS", "schema.migrated",
+                         f"Применены миграции: {', '.join(applied)}")
+        executed = catch_up(conn, settings, journal, clock)
+        if executed:
+            journal.tech("info", "MOD-SETTINGS", "job.catch_up",
+                         f"Догоняющий запуск: {', '.join(executed)}")
+    finally:
+        conn.close()
+
+    scheduler = build_scheduler(settings, clock)
+    scheduler.start()
+    app.state.scheduler = scheduler
+    try:
+        yield
+    finally:
+        scheduler.shutdown(wait=False)
+
+
+app = FastAPI(title="MES — Marketing Engine", version="0.1.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")
+app.include_router(router)
