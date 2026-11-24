@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Iterator
-from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -13,8 +11,7 @@ from fastapi.templating import Jinja2Templates
 from ..config import Settings
 from ..config import settings as app_settings
 from ..infra.clock import clock
-from ..infra.db import connect, scalar
-from ..infra.logging import Journal
+from ..infra.db import scalar
 from ..infra.migrate import schema_version
 from ..infra.storage import storage_status
 from ..modules import module_report
@@ -28,32 +25,10 @@ from ..services.business import (
     list_businesses,
     set_active_business,
 )
+from .common import get_conn, get_settings, journal_for as _journal, parse_form
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(app_settings.templates_dir))
-
-
-def get_settings(request: Request) -> Settings:
-    return request.app.state.settings
-
-
-def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
-    settings: Settings = request.app.state.settings
-    conn = connect(settings.db_path)
-    try:
-        yield conn
-    finally:
-        conn.close()
-
-
-async def _form(request: Request) -> dict[str, str]:
-    raw = (await request.body()).decode("utf-8")
-    parsed = parse_qs(raw, keep_blank_values=True)
-    return {key: values[0] for key, values in parsed.items()}
-
-
-def _journal(conn: sqlite3.Connection, settings: Settings) -> Journal:
-    return Journal(conn, settings.logs_dir, clock)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -98,7 +73,7 @@ async def create_business_route(
     conn: sqlite3.Connection = Depends(get_conn),
     settings: Settings = Depends(get_settings),
 ):
-    data = await _form(request)
+    data = await parse_form(request)
     journal = _journal(conn, settings)
     try:
         owner_id_raw = (data.get("owner_id") or "").strip()

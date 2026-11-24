@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}MES — {{ "Изменить группу" if group else "Новая группа" }}{% endblock %}
+{% block content %}
+<section class="card narrow">
+  {% if group %}
+  <h2>{{ group.direction }} · {{ schedule }}</h2>
+  {% else %}
+  <h2>Новая группа</h2>
+  {% endif %}
+  {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+  {% if warning %}<p class="warn">{{ warning }}. Значения сохранены как введены.</p>{% endif %}
+  {% if directions %}
+  <form method="post" action="/groups{% if group %}/{{ group.id }}{% endif %}">
+    <label>Направление
+      <select name="direction_id" required>
+        <option value="">Выберите направление</option>
+        {% for direction in directions %}
+        <option value="{{ direction.id }}"{% if values.direction_id == direction.id|string %} selected{% endif %}>
+          {{ direction.name }}{% if direction.age_group %} · {{ direction.age_group }}{% endif %}
+        </option>
+        {% endfor %}
+      </select>
+    </label>
+    <fieldset class="weekday-options">
+      <legend>Дни недели</legend>
+      {% for day, label in weekdays.items() %}
+      <label><input type="checkbox" name="weekday" value="{{ day }}"{% if day|string in values.weekdays %} checked{% endif %}>{{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    <label>Время начала <input type="time" name="start_time" value="{{ values.start_time }}" required></label>
+    <p class="muted">Оставьте числовое поле пустым, если значение не сообщено.</p>
+    <label>Вместимость <input type="number" name="capacity" min="1" step="1" value="{{ values.capacity }}"></label>
+    <label>Занято <input type="number" name="enrolled" min="0" step="1" value="{{ values.enrolled }}"></label>
+    <label>Свободно <input type="number" name="free_seats" min="0" step="1" value="{{ values.free_seats }}"></label>
+    <label>Статус
+      <select name="status">
+        {% for status, label in statuses.items() %}
+        <option value="{{ status }}"{% if values.status == status %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Примечание <textarea name="note" rows="3">{{ values.note }}</textarea></label>
+    <button type="submit">Сохранить</button>
+    <a href="/groups">Назад к группам</a>
+  </form>
+  {% else %}
+  <p>Чтобы добавить группу, <a href="/directions/new">создайте направление</a>.</p>
+  <a href="/groups">Назад к группам</a>
+  {% endif %}
+</section>
+{% endblock %}

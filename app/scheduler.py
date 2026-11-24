@@ -1,12 +1,12 @@
 """Планировщик регулярных задач (MES-D106, MES-D108, MES-D086).
 
-Задачи регистрируются только для реализованных модулей (этап 1):
-резервное копирование и уничтожение по срокам. Мониторинг и отчёты
-подключаются на этапах 6–7.
+Резервные копии и уничтожение данных выполняются по расписанию.
+Напоминание о занятости выдаётся при открытии экрана групп (MES-D131).
 """
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, time as dt_time, timedelta
 from pathlib import Path
@@ -23,6 +23,7 @@ from .services.backup import create_backup
 from .services.retention import purge_expired
 
 MSK = ZoneInfo("Europe/Moscow")
+OCCUPANCY_REMINDER = "job.occupancy_reminder"
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,25 @@ DAILY_JOBS: tuple[JobSpec, ...] = (
     JobSpec("job.backup.daily", 2, 0, "Ежедневная резервная копия"),
     JobSpec("job.retention.daily", 3, 0, "Уничтожение данных по срокам"),
 )
+
+
+def claim_occupancy_reminder(conn: sqlite3.Connection, clock: Clock) -> bool:
+    """Отмечает выдачу одного напоминания за московские сутки по Пн/Чт."""
+    now = clock.now_msk()
+    if now.weekday() not in (0, 3):
+        return False
+    day = now.date().isoformat()
+    with transaction(conn):
+        result = conn.execute(
+            "INSERT INTO job_state (job_id, last_success_at, last_planned_at, last_status)"
+            " VALUES (?, ?, ?, 'ok')"
+            " ON CONFLICT(job_id) DO UPDATE SET last_success_at = excluded.last_success_at,"
+            " last_planned_at = excluded.last_planned_at"
+            " WHERE job_state.last_planned_at IS NULL"
+            " OR job_state.last_planned_at < excluded.last_planned_at",
+            (OCCUPANCY_REMINDER, now.isoformat(timespec="seconds"), day),
+        )
+    return result.rowcount == 1
 
 
 def _run_backup(settings: Settings, clock: Clock) -> None:
