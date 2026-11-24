@@ -4,11 +4,13 @@ from pathlib import Path
 
 import pytest
 
+from app.infra.migrate import MigrationError
 from app.services.backup import (
     BackupError,
     create_backup,
     decrypt_payload,
     fingerprint,
+    pre_migration_backup,
     verify_archive,
 )
 from app.services.business import create_business, create_owner
@@ -73,3 +75,31 @@ def test_fingerprint_changes_with_occupancy(conn, settings, clock):
     )
     after = fingerprint(conn, settings.files_dir)
     assert before != after
+
+
+def test_pre_migration_backup_created_for_existing_base(conn, settings_with_disk, clock):
+    before = {row["id"] for row in conn.execute("SELECT id FROM backup_log")}
+    pre_migration_backup(conn, settings_with_disk, clock, 1, [2])
+    created = [dict(row) for row in conn.execute("SELECT * FROM backup_log ORDER BY id")]
+    new_rows = [row for row in created if row["id"] not in before]
+    assert len(new_rows) == 1
+    assert new_rows[0]["kind"] == "manual"
+    archive = Path(str(new_rows[0]["archive_path"]))
+    assert archive.exists()
+    assert archive.read_bytes().startswith(b"MESBK1")
+    logged = conn.execute(
+        "SELECT count(*) FROM tech_log WHERE code = 'schema.backup_before_migration'"
+    ).fetchone()[0]
+    assert logged == 1
+
+
+def test_pre_migration_backup_required_when_disk_missing(conn, settings, clock):
+    with pytest.raises(MigrationError):
+        pre_migration_backup(conn, settings, clock, 1, [2])
+    row = conn.execute("SELECT kind FROM backup_log ORDER BY id DESC LIMIT 1").fetchone()
+    assert row["kind"] == "skipped_no_disk"
+
+
+def test_pre_migration_backup_skipped_for_new_base(conn, settings, clock):
+    pre_migration_backup(conn, settings, clock, 0, [1, 2])
+    assert conn.execute("SELECT count(*) FROM backup_log").fetchone()[0] == 0

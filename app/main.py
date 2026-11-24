@@ -17,6 +17,7 @@ from .infra.db import connect
 from .infra.logging import Journal
 from .infra.migrate import apply_migrations
 from .scheduler import build_scheduler, catch_up
+from .services.backup import pre_migration_backup
 from .web.groups import router as groups_router
 from .web.routes import router
 
@@ -28,7 +29,13 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     conn = connect(settings.db_path)
     try:
-        applied = apply_migrations(conn, settings.migrations_dir)
+        applied = apply_migrations(
+            conn,
+            settings.migrations_dir,
+            before_migration=lambda current, pending: pre_migration_backup(
+                conn, settings, clock, current, pending
+            ),
+        )
         journal = Journal(conn, settings.logs_dir, clock)
         if applied:
             journal.tech("info", "MOD-SETTINGS", "schema.migrated",
