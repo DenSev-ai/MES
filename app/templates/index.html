@@ -23,7 +23,7 @@
       <p><strong>{{ active["name"] }}</strong> · {{ active["city"] }}</p>
       <p class="muted">Срок хранения: {{ active["retention_days"] }} дн. ·
         Уведомление РКН: {{ "подтверждено" if active["rkn_notice_confirmed_at"] else "не подтверждено" }}</p>
-      <p>Групп в учёте: {{ groups_count }}</p>
+      <p><a href="/groups">Группы и загрузка</a> · групп в учёте: {{ groups_count }}</p>
     {% else %}
       <p>Бизнес ещё не создан. <a href="/businesses/new">Создать бизнес</a></p>
     {% endif %}

@@ -51,14 +51,19 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
 code { background: #eef1f5; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
 
-input, button {
+input, select, textarea, button {
   font: inherit;
   padding: 8px 10px;
   border-radius: 6px;
   border: 1px solid var(--line);
 }
 
-input { width: 100%; margin-top: 4px; background: #fff; }
+input, select, textarea { width: 100%; margin-top: 4px; background: #fff; }
+textarea { resize: vertical; }
+.weekday-options { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 12px; }
+.weekday-options label { display: inline-block; margin: 4px 12px 4px 0; }
+.weekday-options input { width: auto; margin: 0 4px 0 0; }
+.table-scroll { overflow-x: auto; }
 label { display: block; margin-bottom: 12px; }
 
 button {

@@ -17,6 +17,7 @@ from .infra.db import connect
 from .infra.logging import Journal
 from .infra.migrate import apply_migrations
 from .scheduler import build_scheduler, catch_up
+from .web.groups import router as groups_router
 from .web.routes import router
 
 settings = load_settings()
@@ -51,3 +52,4 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="MES — Marketing Engine", version="0.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")
 app.include_router(router)
+app.include_router(groups_router)
