@@ -67,7 +67,7 @@ def test_migrations_create_agreed_schema(conn):
     assert len(tables) == 30
     assert "inquiry_event" in tables
     assert "v_group_fill" in views
-    assert schema_version(conn) == 2
+    assert schema_version(conn) == 3
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
 
 
@@ -87,7 +87,7 @@ def test_migrations_are_idempotent(settings):
     try:
         first = apply_migrations(connection, settings.migrations_dir)
         second = apply_migrations(connection, settings.migrations_dir)
-        assert first == ["0001_init.sql", "0002_inquiry_events.sql"]
+        assert first == ["0001_init.sql", "0002_inquiry_events.sql", "0003_contact_cancellation.sql"]
         assert second == []
     finally:
         connection.close()
@@ -113,8 +113,10 @@ def test_upgrade_from_version_one_keeps_records_and_foreign_keys(tmp_path, clock
         apply_migrations(connection, migrations_v1(tmp_path))
         ids = seed_stage_two(connection, clock)
 
-        assert apply_migrations(connection, MIGRATIONS) == ["0002_inquiry_events.sql"]
-        assert schema_version(connection) == 2
+        assert apply_migrations(connection, MIGRATIONS) == [
+            "0002_inquiry_events.sql", "0003_contact_cancellation.sql"
+        ]
+        assert schema_version(connection) == 3
         assert connection.execute("SELECT count(*) FROM inquiry").fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM study_group").fetchone()[0] == 2
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -167,8 +169,8 @@ def test_before_migration_hook_gets_current_and_pending(tmp_path):
             MIGRATIONS,
             before_migration=lambda current, pending: calls.append((current, tuple(pending))),
         )
-        assert applied == ["0001_init.sql", "0002_inquiry_events.sql"]
-        assert calls == [(0, (1, 2))]
+        assert applied == ["0001_init.sql", "0002_inquiry_events.sql", "0003_contact_cancellation.sql"]
+        assert calls == [(0, (1, 2, 3))]
         assert pending_migrations(MIGRATIONS, schema_version(connection)) == []
     finally:
         connection.close()
@@ -205,7 +207,9 @@ def test_failed_migration_rolls_back_ddl_and_version(tmp_path):
         assert connection.in_transaction is False
         assert "half_done" not in table_names(connection)
         # После отказа исправная миграция применяется, повтор версии 1 не выполняется.
-        assert apply_migrations(connection, MIGRATIONS) == ["0002_inquiry_events.sql"]
-        assert schema_version(connection) == 2
+        assert apply_migrations(connection, MIGRATIONS) == [
+            "0002_inquiry_events.sql", "0003_contact_cancellation.sql"
+        ]
+        assert schema_version(connection) == 3
     finally:
         connection.close()
