@@ -159,8 +159,9 @@ CREATE TABLE study_group (
   id INTEGER PRIMARY KEY,
   business_id INTEGER NOT NULL REFERENCES business(id) ON DELETE CASCADE,
   direction_id INTEGER NOT NULL REFERENCES direction(id) ON DELETE RESTRICT,
-  weekdays TEXT NOT NULL,                -- '1,3'; 1 = понедельник
+  weekdays TEXT NOT NULL,                -- '1,3'; совместимое представление дней
   start_time TEXT NOT NULL CHECK (start_time GLOB '[0-2][0-9]:[0-5][0-9]'),
+                                         -- время первого дня; совместимое представление
   capacity INTEGER CHECK (capacity IS NULL OR capacity > 0),
   enrolled INTEGER CHECK (enrolled IS NULL OR enrolled >= 0),
   free_seats INTEGER CHECK (free_seats IS NULL OR free_seats >= 0),
@@ -170,6 +171,14 @@ CREATE TABLE study_group (
     CHECK (status IN ('active','recruiting','closed')),
   note TEXT,
   updated_at TEXT NOT NULL
+);
+
+-- С версии схемы 4 (MES-D157): расписание по дням; у каждого дня своё время.
+CREATE TABLE study_group_schedule (
+  group_id INTEGER NOT NULL REFERENCES study_group(id) ON DELETE CASCADE,
+  weekday INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+  start_time TEXT NOT NULL CHECK (start_time GLOB '[0-2][0-9]:[0-5][0-9]'),
+  PRIMARY KEY (group_id, weekday)
 );
 
 CREATE TABLE occupancy_snapshot (
