@@ -41,48 +41,38 @@ def create_direction(
     business_id: int,
     *,
     name: str,
-    age_group: str | None = None,
-    lesson_format: str | None = None,
-    price_rub: int | None = None,
     note: str | None = None,
 ) -> int:
-    """Создаёт направление бизнеса; цена необязательна."""
-    fields = _direction_fields(name, age_group, lesson_format, price_rub, note)
+    """Создаёт направление бизнеса: название и примечание (MES-D158)."""
+    clean_name, clean_note = _direction_fields(name, note)
     with transaction(conn):
         _ensure_business(conn, business_id)
-        _check_direction_name(conn, business_id, fields[0], fields[1])
+        _check_direction_name(conn, business_id, clean_name)
         cursor = conn.execute(
-            "INSERT INTO direction (business_id, name, age_group, lesson_format, price_rub, note)"
-            " VALUES (?,?,?,?,?,?)",
-            (business_id, *fields),
+            "INSERT INTO direction (business_id, name, note) VALUES (?,?,?)",
+            (business_id, clean_name, clean_note),
         )
         return int(cursor.lastrowid)
 
 
-def _direction_fields(
-    name: str, age_group: str | None, lesson_format: str | None,
-    price_rub: int | None, note: str | None,
-) -> tuple[str, str | None, str | None, int | None, str | None]:
+def _direction_fields(name: str, note: str | None) -> tuple[str, str | None]:
     clean_name = (name or "").strip()
     if not clean_name:
         raise GroupError("Название направления обязательно")
-    if price_rub is not None and (type(price_rub) is not int or not 0 <= price_rub <= 2**63 - 1):
-        raise GroupError("Цена указывается целым числом рублей")
-    return clean_name, _clean(age_group), _clean(lesson_format), price_rub, _clean(note)
+    return clean_name, _clean(note)
 
 
 def _check_direction_name(
     conn: sqlite3.Connection, business_id: int, name: str,
-    age_group: str | None, direction_id: int | None = None,
+    direction_id: int | None = None,
 ) -> None:
-    # SQLite UNIQUE допускает несколько NULL. Проверка выполняется внутри BEGIN IMMEDIATE.
+    # Признаки перенесены в группы (MES-D158), поэтому название уникально в бизнесе.
     if fetch_one(
         conn,
-        "SELECT id FROM direction WHERE business_id = ? AND name = ?"
-        " AND age_group IS ? AND id IS NOT ?",
-        (business_id, name, age_group, direction_id),
+        "SELECT id FROM direction WHERE business_id = ? AND name = ? AND id IS NOT ?",
+        (business_id, name, direction_id),
     ) is not None:
-        raise GroupError("Такое направление с этим возрастом уже есть")
+        raise GroupError("Направление с таким названием уже есть")
 
 
 def get_direction(conn: sqlite3.Connection, business_id: int, direction_id: int) -> sqlite3.Row:
@@ -99,29 +89,25 @@ def update_direction(
     direction_id: int,
     *,
     name: str,
-    age_group: str | None,
-    lesson_format: str | None,
-    price_rub: int | None,
     note: str | None,
 ) -> None:
-    fields = _direction_fields(name, age_group, lesson_format, price_rub, note)
+    clean_name, clean_note = _direction_fields(name, note)
     with transaction(conn):
         get_direction(conn, business_id, direction_id)
-        _check_direction_name(conn, business_id, fields[0], fields[1], direction_id)
+        _check_direction_name(conn, business_id, clean_name, direction_id)
         conn.execute(
-            "UPDATE direction SET name = ?, age_group = ?, lesson_format = ?, price_rub = ?, note = ?"
-            " WHERE id = ? AND business_id = ?",
-            (*fields, direction_id, business_id),
+            "UPDATE direction SET name = ?, note = ? WHERE id = ? AND business_id = ?",
+            (clean_name, clean_note, direction_id, business_id),
         )
 
 
 def list_directions(conn: sqlite3.Connection, business_id: int) -> list[sqlite3.Row]:
     return fetch_all(
         conn,
-        "SELECT d.id, d.name, d.age_group, d.lesson_format, d.price_rub, d.note,"
+        "SELECT d.id, d.name, d.note,"
         " (SELECT count(*) FROM study_group g WHERE g.direction_id = d.id AND g.business_id = d.business_id) AS groups_count"
         " FROM direction d WHERE d.business_id = ?"
-        " ORDER BY d.name, COALESCE(d.age_group, ''), d.id",
+        " ORDER BY d.name, d.id",
         (business_id,),
     )
 
@@ -137,6 +123,9 @@ def _validated(
     free_seats: int | None,
     status: str,
     schedule: tuple[tuple[int, str], ...] | None = None,
+    age_group: str | None = None,
+    lesson_format: str | None = None,
+    price_rub: int | None = None,
 ) -> dict[str, Any]:
     if fetch_one(
         conn,
@@ -152,12 +141,17 @@ def _validated(
         raise GroupError("Занято: значение не может быть отрицательным")
     if free_seats is not None and free_seats < 0:
         raise GroupError("Свободно: значение не может быть отрицательным")
+    if price_rub is not None and (type(price_rub) is not int or not 0 <= price_rub <= 2**63 - 1):
+        raise GroupError("Цена указывается целым числом рублей")
     pairs = schedule if schedule is not None else schedule_from_legacy(weekdays, start_time)
     days, first_time = schedule_legacy(pairs)
     return {
         "weekdays": days,
         "start_time": first_time,
         "schedule": tuple(sorted(pairs)),
+        "age_group": _clean(age_group),
+        "lesson_format": _clean(lesson_format),
+        "price_rub": price_rub,
         "data_state": data_state_for(capacity, enrolled),
     }
 
@@ -192,22 +186,28 @@ def create_group(
     note: str | None = None,
     now_iso: str,
     schedule: tuple[tuple[int, str], ...] | None = None,
+    age_group: str | None = None,
+    lesson_format: str | None = None,
+    price_rub: int | None = None,
 ) -> int:
     """Создаёт группу со снимком, если сообщено хотя бы одно число.
 
     `schedule` — расписание по дням (день, время). Прежние `weekdays` и
     `start_time` принимаются для совместимости и раскладываются на все дни.
+    Возраст, формат и цена задаются на уровне группы (MES-D158).
     """
     with transaction(conn):
         _ensure_business(conn, business_id)
         values = _validated(
             conn, business_id, direction_id, weekdays, start_time,
             capacity, enrolled, free_seats, status, schedule,
+            age_group, lesson_format, price_rub,
         )
         cursor = conn.execute(
             "INSERT INTO study_group (business_id, direction_id, weekdays, start_time, capacity,"
-            " enrolled, free_seats, data_state, status, note, updated_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            " enrolled, free_seats, data_state, status, note, updated_at,"
+            " age_group, lesson_format, price_rub)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 business_id,
                 direction_id,
@@ -220,6 +220,9 @@ def create_group(
                 status,
                 _clean(note),
                 now_iso,
+                values["age_group"],
+                values["lesson_format"],
+                values["price_rub"],
             ),
         )
         group_id = int(cursor.lastrowid)
@@ -263,6 +266,9 @@ def update_group(
     now_iso: str,
     journal: Journal | None = None,
     schedule: tuple[tuple[int, str], ...] | None = None,
+    age_group: str | None = None,
+    lesson_format: str | None = None,
+    price_rub: int | None = None,
 ) -> bool:
     """Обновляет группу; возвращает False, если повторная запись ничего не меняет."""
     clean_note = _clean(note)
@@ -271,6 +277,7 @@ def update_group(
         values = _validated(
             conn, business_id, direction_id, weekdays, start_time,
             capacity, enrolled, free_seats, status, schedule,
+            age_group, lesson_format, price_rub,
         )
         occupancy_changed = (current["capacity"], current["enrolled"], current["free_seats"]) != (
             capacity, enrolled, free_seats
@@ -285,11 +292,15 @@ def update_group(
             and current["data_state"] == values["data_state"]
             and current["status"] == status
             and current["note"] == clean_note
+            and current["age_group"] == values["age_group"]
+            and current["lesson_format"] == values["lesson_format"]
+            and current["price_rub"] == values["price_rub"]
         ):
             return False
         conn.execute(
             "UPDATE study_group SET direction_id = ?, weekdays = ?, start_time = ?, capacity = ?,"
-            " enrolled = ?, free_seats = ?, data_state = ?, status = ?, note = ?, updated_at = ?"
+            " enrolled = ?, free_seats = ?, data_state = ?, status = ?, note = ?, updated_at = ?,"
+            " age_group = ?, lesson_format = ?, price_rub = ?"
             " WHERE id = ? AND business_id = ?",
             (
                 direction_id,
@@ -302,6 +313,9 @@ def update_group(
                 status,
                 clean_note,
                 now_iso,
+                values["age_group"],
+                values["lesson_format"],
+                values["price_rub"],
                 group_id,
                 business_id,
             ),
@@ -319,7 +333,8 @@ def update_group(
 GROUP_SELECT = (
     "SELECT g.id, g.business_id, g.direction_id, g.weekdays, g.start_time, g.capacity,"
     " g.enrolled, g.free_seats, g.data_state, g.status, g.note, g.updated_at,"
-    " d.name AS direction, d.age_group, d.lesson_format, d.price_rub,"
+    " g.age_group, g.lesson_format, g.price_rub,"
+    " d.name AS direction,"
     " (SELECT max(s.captured_at) FROM occupancy_snapshot s WHERE s.group_id = g.id) AS data_at,"
     " (SELECT group_concat(s.weekday || '=' || s.start_time, ';')"
     "   FROM study_group_schedule s WHERE s.group_id = g.id) AS schedule_raw"
@@ -337,7 +352,7 @@ def get_group(conn: sqlite3.Connection, business_id: int, group_id: int) -> sqli
 def list_groups(conn: sqlite3.Connection, business_id: int) -> list[sqlite3.Row]:
     return fetch_all(
         conn,
-        GROUP_SELECT + " WHERE g.business_id = ? ORDER BY d.name, COALESCE(d.age_group, ''), g.id",
+        GROUP_SELECT + " WHERE g.business_id = ? ORDER BY d.name, COALESCE(g.age_group, ''), g.id",
         (business_id,),
     )
 

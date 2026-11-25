@@ -42,12 +42,15 @@ from .common import get_conn, get_settings, journal_for, parse_form_multi, templ
 router = APIRouter()
 templates = templates_for()
 
-DIRECTION_FIELDS = ("name", "age_group", "lesson_format", "price_rub", "note")
+DIRECTION_FIELDS = ("name", "note")
 
 FORM_DEFAULTS: dict[str, Any] = {
     "direction_id": "",
     "weekdays": [],
     "times": {str(day): "" for day in WEEKDAYS},
+    "age_group": "",
+    "lesson_format": "",
+    "price_rub": "",
     "capacity": "",
     "enrolled": "",
     "free_seats": "",
@@ -70,6 +73,9 @@ def _values_from_form(form: dict[str, list[str]]) -> dict[str, Any]:
         "direction_id": _first(form, "direction_id"),
         "weekdays": [value for value in form.get("weekday", []) if value.strip()],
         "times": {str(day): _first(form, f"start_time_{day}") for day in WEEKDAYS},
+        "age_group": _first(form, "age_group"),
+        "lesson_format": _first(form, "lesson_format"),
+        "price_rub": _first(form, "price_rub"),
         "capacity": _first(form, "capacity"),
         "enrolled": _first(form, "enrolled"),
         "free_seats": _first(form, "free_seats"),
@@ -90,6 +96,9 @@ def _values_from_group(group: sqlite3.Row) -> dict[str, Any]:
         "direction_id": str(group["direction_id"]),
         "weekdays": [day for day in str(group["weekdays"]).split(",") if day],
         "times": times,
+        "age_group": group["age_group"] or "",
+        "lesson_format": group["lesson_format"] or "",
+        "price_rub": "" if group["price_rub"] is None else str(group["price_rub"]),
         "capacity": "" if group["capacity"] is None else str(group["capacity"]),
         "enrolled": "" if group["enrolled"] is None else str(group["enrolled"]),
         "free_seats": "" if group["free_seats"] is None else str(group["free_seats"]),
@@ -136,6 +145,9 @@ def _group_fields(values: dict[str, Any]) -> dict[str, Any]:
     return {
         "direction_id": int(values["direction_id"]),
         "schedule": schedule_pairs(",".join(values["weekdays"]), values["times"]),
+        "age_group": values["age_group"],
+        "lesson_format": values["lesson_format"],
+        "price_rub": optional_int(values["price_rub"], "Цена"),
         "capacity": optional_int(values["capacity"], "Вместимость", 1),
         "enrolled": optional_int(values["enrolled"], "Занято", 0),
         "free_seats": optional_int(values["free_seats"], "Свободно", 0),
@@ -238,7 +250,7 @@ async def _save_direction(
     values = {field: _first(form, field) for field in DIRECTION_FIELDS}
     creating = direction_id is None
     try:
-        fields = {**values, "price_rub": optional_int(values["price_rub"], "Цена")}
+        fields = dict(values)
         if creating:
             direction_id = create_direction(conn, business_id, **fields)
         else:

@@ -17,11 +17,14 @@
         <option value="">Выберите направление</option>
         {% for direction in directions %}
         <option value="{{ direction.id }}"{% if values.direction_id == direction.id|string %} selected{% endif %}>
-          {{ direction.name }}{% if direction.age_group %} · {{ direction.age_group }}{% endif %}
+          {{ direction.name }}
         </option>
         {% endfor %}
       </select>
     </label>
+    <label>Возраст или класс <input name="age_group" maxlength="120" value="{{ values.age_group }}"></label>
+    <label>Формат занятий <input name="lesson_format" maxlength="120" value="{{ values.lesson_format }}"></label>
+    <label>Цена, ₽ <input type="number" name="price_rub" min="0" step="1" value="{{ values.price_rub }}"></label>
     <fieldset class="weekday-options">
       <legend>Дни недели и время начала</legend>
       {% for day, label in weekdays.items() %}

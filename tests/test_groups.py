@@ -25,9 +25,10 @@ from app.services.groups import (
 from app.web.common import get_conn, get_settings
 from app.web.groups import get_clock, router
 
-DIRECTION = {"name": "Учебное направление", "age_group": "", "lesson_format": "Очно", "price_rub": "0"}
+DIRECTION = {"name": "Учебное направление", "note": ""}
 GROUP = {"weekday": ["3", "1"], "start_time_1": "15:30", "start_time_3": "17:00",
-         "status": "recruiting", "direction_id": "1", "capacity": "10", "enrolled": "7"}
+         "status": "recruiting", "direction_id": "1", "capacity": "10", "enrolled": "7",
+         "age_group": "6 лет", "lesson_format": "Очно", "price_rub": "5000"}
 
 
 @pytest.fixture
@@ -71,14 +72,14 @@ def test_t_fr01_01_create_and_edit_direction_and_schedule(client, conn, business
     add_direction(client)
     duplicate = client.post("/directions", data=DIRECTION)
     assert duplicate.status_code == 400
-    assert "Такое направление" in duplicate.text
-    assert 'value="0"' in client.get("/directions/1").text
+    assert "Направление с таким названием" in duplicate.text
     renamed = client.post("/directions/1", data={**DIRECTION, "name": "Обновлённое направление"})
     assert "Направление изменено" in renamed.text
 
     add_group(client)
     group = get_group(conn, business_id, 1)
     assert (group["weekdays"], group["start_time"], group["capacity"]) == ("1,3", "15:30", 10)
+    assert (group["age_group"], group["lesson_format"], group["price_rub"]) == ("6 лет", "Очно", 5000)
     assert [tuple(row) for row in conn.execute(
         "SELECT weekday, start_time FROM study_group_schedule WHERE group_id = 1 ORDER BY weekday"
     )] == [(1, "15:30"), (3, "17:00")]
@@ -137,6 +138,35 @@ def test_t_fr01_08_form_hints_calculated_free_seats(client, conn, business_id):
     page = client.get("/groups")
     assert "Свободно 3" in page.text
     assert "свободные места рассчитаны" in page.text
+
+
+def test_t_fr01_09_group_attributes_belong_to_group(client, conn, business_id):
+    add_direction(client)
+    first = {"direction_id": "1", "weekday": ["1"], "start_time_1": "10:00",
+             "age_group": "5 лет", "lesson_format": "Очно", "price_rub": "4000",
+             "capacity": "8", "enrolled": "2", "status": "active"}
+    second = {**first, "start_time_1": "11:00", "age_group": "7 лет",
+              "lesson_format": "Онлайн", "price_rub": "6000"}
+    assert client.post("/groups", data=first, follow_redirects=False).status_code == 303
+    assert client.post("/groups", data=second, follow_redirects=False).status_code == 303
+    rows = [tuple(row) for row in conn.execute(
+        "SELECT id, age_group, lesson_format, price_rub FROM study_group ORDER BY id"
+    )]
+    assert rows == [(1, "5 лет", "Очно", 4000), (2, "7 лет", "Онлайн", 6000)]
+
+    direction_page = client.get("/directions/1")
+    assert 'name="age_group"' not in direction_page.text
+    assert 'name="price_rub"' not in direction_page.text
+    group_page = client.get("/groups/1")
+    assert 'name="age_group"' in group_page.text
+    assert 'name="lesson_format"' in group_page.text
+    assert 'name="price_rub"' in group_page.text
+
+    assert client.post("/groups/1", data={**first, "price_rub": "4500"}).status_code == 200
+    rows = [tuple(row) for row in conn.execute(
+        "SELECT id, age_group, lesson_format, price_rub FROM study_group ORDER BY id"
+    )]
+    assert rows == [(1, "5 лет", "Очно", 4500), (2, "7 лет", "Онлайн", 6000)]
 
 
 def test_t_fr01_02_blank_values_stay_unknown_even_if_free_seats_reported(client, conn, business_id):
