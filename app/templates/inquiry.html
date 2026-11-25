@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}MES — обращение{% endblock %}
+{% block content %}
+{% set messages = {
+  "inquiry_created": "Обращение создано.",
+  "action_done": "Действие выполнено, статус обновлён.",
+  "group_changed": "Группа изменена; прежняя группа сохранена в истории.",
+  "group_unchanged": "Изменений нет — повторная запись не выполнялась.",
+  "next_action_saved": "Следующее действие сохранено.",
+  "contact_prepared": "Контакт подготовлен.",
+  "contact_approved": "Контакт подтверждён.",
+  "contact_cancelled": "Подтверждение отменено, причина сохранена.",
+  "contact_recorded": "Контакт отмечен выполненным, результат сохранён."
+} %}
+{% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+
+<section class="card">
+  <h2>{{ card.parent_name }} · {{ card.group_label }}</h2>
+  <p><span class="muted">Статус:</span> <strong>{{ card.status_label }}</strong> · обращение от {{ card.created_short }}</p>
+  <p class="muted">Ребёнок: {{ card.child_name }}, {{ card.age_label }} · источник: {{ card.source or "—" }} · контакт: {{ card.parent_contact }}</p>
+  {% if card.contact_result %}<p>Результат контакта: {{ card.contact_result }}</p>{% endif %}
+  <p class="muted">
+    Последний контакт: {{ card.last_contact_at or "не было" }}
+    {% if card.next_action_date %} · следующее действие: {{ card.next_action_type or "—" }} {{ card.next_action_short }}{% else %} · следующее действие не задано{% endif %}
+  </p>
+  <p><a href="/inquiries">Назад к обращениям</a></p>
+</section>
+
+{% if reminder.due %}
+<div class="banner" role="status">
+  Пора связаться: напоминание №{{ reminder.reminder_no }} из {{ reminder.limit }}
+  <span class="muted">(отсчёт: {{ reminder.reference }}, срок {{ reminder.due_at[:16].replace("T", " ") }})</span>
+</div>
+{% elif reminder.shown >= reminder.limit %}
+<div class="banner">Показаны оба напоминания; обращение остаётся в списке незавершённых без новых подсказок.</div>
+{% endif %}
+
+<section class="card">
+  <h2>Действия</h2>
+  {% if card.actions %}
+  {% for action in card.actions %}
+  <form method="post" action="/inquiries/{{ card.id }}/action">
+    <input type="hidden" name="action" value="{{ action.key }}">
+    {% if action.requires_payment %}
+    <label class="checkbox"><input type="checkbox" name="payment_confirmed" value="yes" required> Подтверждаю фактическое получение оплаты, в том числе частичной (MES-D150)</label>
+    {% endif %}
+    <button type="submit">{{ action.label }}</button>
+  </form>
+  {% endfor %}
+  {% else %}
+  <p class="muted">Действий нет: обращение завершено.</p>
+  {% endif %}
+</section>
+
+{% if card.can_change_group %}
+<section class="card">
+  <h2>Смена группы до записи</h2>
+  <form method="post" action="/inquiries/{{ card.id }}/group">
+    <label>Новая группа
+      <select name="group_id">
+        {% for group in groups %}
+        <option value="{{ group.id }}"{% if group.id == card.group_id %} selected{% endif %}>{{ group.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Сменить группу</button>
+  </form>
+  <p class="muted">Дата первоначального обращения не меняется; прежняя группа сохраняется в истории (MES-D151).</p>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Следующее действие</h2>
+  <form method="post" action="/inquiries/{{ card.id }}/next-action">
+    <label>Тип <input type="text" name="next_action_type" maxlength="60" value="{{ card.next_action_type or '' }}"></label>
+    <label>Дата <input type="date" name="next_action_date" value="{{ card.next_action_short }}"></label>
+    <button type="submit">Сохранить</button>
+  </form>
+  <p class="muted">Пустые поля снимают следующее действие. Просроченные действия видны в списке незавершённых.</p>
+</section>
+
+<section class="card">
+  <h2>Повторный контакт</h2>
+  <p class="muted">MES не отправляет сообщения: звонок или отправку выполняет оператор вне MES, затем отмечает выполнение (MES-D100).</p>
+  {% if contacts %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Создан</th><th>Канал</th><th>Текст</th><th>Состояние</th><th>Результат или причина</th><th></th></tr></thead>
+    <tbody>
+      {% for contact in contacts %}
+      <tr>
+        <td>{{ contact.created_short }}</td>
+        <td>{{ contact.channel_label }}</td>
+        <td>{{ contact.prepared_text }}</td>
+        <td>{{ contact.state }}</td>
+        <td>{{ contact.result or contact.cancellation_reason or "—" }}</td>
+        <td>
+          {% if contact.state == "подготовлено" %}
+          <form method="post" action="/inquiries/{{ card.id }}/contacts/{{ contact.id }}/approve">
+            <button type="submit">Подтвердить</button>
+          </form>
+          {% elif contact.state == "подтверждено" %}
+          <form method="post" action="/inquiries/{{ card.id }}/contacts/{{ contact.id }}/execute">
+            <input type="text" name="result" maxlength="500" placeholder="Результат контакта" required>
+            <button type="submit">Отметить выполнение</button>
+          </form>
+          <form method="post" action="/inquiries/{{ card.id }}/contacts/{{ contact.id }}/cancel">
+            <input type="text" name="reason" maxlength="300" placeholder="Причина отмены" required>
+            <button type="submit">Отменить подтверждение</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">Контактов ещё не было.</p>
+  {% endif %}
+
+  <form method="post" action="/inquiries/{{ card.id }}/contacts">
+    <label>Канал
+      <select name="channel">
+        {% for key, label in channels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Тип сообщения
+      <select name="message_kind">
+        {% for key, label in message_kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Текст сообщения или тема звонка
+      <textarea name="text" rows="3" maxlength="2000" required></textarea>
+    </label>
+    <label class="checkbox"><input type="checkbox" name="ads_consent" value="yes"> Рекламное сообщение: согласие по каналу подтверждено владельцем (MES-D084)</label>
+    <button type="submit">Подготовить контакт</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>История</h2>
+  {% if history %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Когда</th><th>Событие</th><th>Что изменилось</th></tr></thead>
+    <tbody>
+      {% for event in history %}
+      <tr><td>{{ event.at_short }}</td><td>{{ event.label }}</td><td>{{ event.detail }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">История пуста.</p>
+  {% endif %}
+</section>
+{% endblock %}
+

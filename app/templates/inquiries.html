@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}MES — обращения{% endblock %}
+{% block content %}
+{% set messages = {
+  "inquiry_created": "Обращение создано.",
+  "action_done": "Действие выполнено, статус обновлён.",
+  "group_changed": "Группа изменена; прежняя группа сохранена в истории.",
+  "group_unchanged": "Изменений нет — повторная запись не выполнялась.",
+  "next_action_saved": "Следующее действие сохранено.",
+  "contact_prepared": "Контакт подготовлен.",
+  "contact_approved": "Контакт подтверждён.",
+  "contact_cancelled": "Подтверждение отменено, причина сохранена.",
+  "contact_recorded": "Контакт отмечен выполненным, результат сохранён.",
+  "settings_saved": "Интервал напоминаний сохранён.",
+  "settings_error": "Интервал напоминаний: укажите целое число от 1 до 365 дней.",
+  "inquiry_not_found": "Обращение не найдено или недоступно для текущего бизнеса.",
+  "business_required": "Сначала создайте или выберите бизнес."
+} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+
+{% if not active %}
+<section class="card">
+  <h2>Обращения</h2>
+  <p>Активный бизнес не выбран. Создайте или выберите бизнес на <a href="/">главной странице</a>.</p>
+</section>
+{% else %}
+{% if reminders %}
+<section class="card">
+  <h2>Пора связаться</h2>
+  <p class="muted">MES подсказывает момент, решение и действие остаются за оператором. Не более двух напоминаний на обращение (MES-D121).</p>
+  <ul>
+    {% for reminder in reminders %}
+    <li>
+      <a href="/inquiries/{{ reminder.item.id }}">{{ reminder.item.parent_name }}</a> ·
+      {{ reminder.item.group_label }} · напоминание №{{ reminder.reminder_no }} из {{ reminder.limit }}
+      <span class="muted">(отсчёт: {{ reminder.reference }}, срок {{ reminder.due_at[:16].replace("T", " ") }})</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>{{ active["name"] }} · обращения</h2>
+  <p class="muted">Карточка ведётся по FR-03: группа обязательна, статусы меняются только допустимыми действиями.</p>
+  <p class="actions"><a href="/inquiries/new">Новое обращение</a></p>
+  <form method="post" action="/inquiries/settings" class="row">
+    <label>Интервал напоминаний, дней
+      <input type="number" name="reminder_days" min="1" max="365" step="1" value="{{ reminder_days }}" required>
+    </label>
+    <button type="submit">Сохранить интервал</button>
+  </form>
+</section>
+
+{% for title, items in [
+  ("Без следующего действия", buckets.no_next_action),
+  ("Просроченное следующее действие", buckets.overdue),
+  ("Без результата контакта", buckets.no_contact_result)
+] %}
+<section class="card">
+  <h2>{{ title }}</h2>
+  {% if items %}
+  <ul>
+    {% for item in items %}
+    <li>
+      <a href="/inquiries/{{ item.id }}">{{ item.parent_name }}</a> · {{ item.group_label }} · {{ item.status_label }}
+      {% if item.next_action_date %}<span class="muted">следующее действие: {{ item.next_action_type or "—" }} {{ item.next_action_short }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Нет обращений в этой группе.</p>
+  {% endif %}
+</section>
+{% endfor %}
+
+<section class="card">
+  <h2>Все обращения</h2>
+  {% if items %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Дата</th><th>Родитель</th><th>Ребёнок</th><th>Группа</th><th>Источник</th><th>Статус</th><th>Результат контакта</th><th>Следующее действие</th><th></th></tr></thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ item.created_short }}</td>
+        <td>{{ item.parent_name }}</td>
+        <td>{{ item.child_name }}, {{ item.age_label }}</td>
+        <td>{{ item.group_label }}</td>
+        <td>{{ item.source or "—" }}</td>
+        <td>{{ item.status_label }}</td>
+        <td>{{ item.contact_result or "—" }}</td>
+        <td>{{ item.next_action_type or "—" }}{% if item.next_action_date %} · {{ item.next_action_short }}{% endif %}</td>
+        <td><a href="/inquiries/{{ item.id }}">Открыть</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Обращений ещё нет.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

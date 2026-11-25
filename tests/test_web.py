@@ -56,6 +56,15 @@ def test_business_creation_flow(client: TestClient):
     assert "БАБА-КЛАВА" in response.text
 
 
+def test_inquiries_pages_are_reachable(client: TestClient):
+    listing = client.get("/inquiries")
+    assert listing.status_code == 200
+    assert "Обращения" in listing.text
+    form = client.get("/inquiries/new")
+    assert form.status_code == 200
+    assert "Новое обращение" in form.text
+
+
 def test_backup_and_restore_check_via_interface(client: TestClient):
     created = client.post("/backup/run", follow_redirects=True)
     assert created.status_code == 200
