@@ -330,4 +330,3 @@ def reminder_state(
         "due_at": state["due_at"] if state else None,
         "reference": state["reference"] if state else None,
     }
-

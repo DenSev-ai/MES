@@ -342,4 +342,3 @@ def unfinished_buckets(
         "overdue": [item for item in items if item["overdue"]],
         "no_contact_result": [item for item in items if item["no_contact_result"]],
     }
-

@@ -298,4 +298,3 @@ def test_t_fr03_04_card_has_no_forbidden_fields(conn, business_id, groups, clock
     event_columns = {row["name"] for row in conn.execute("PRAGMA table_info(inquiry_event)")}
     for forbidden in ("parent_name", "parent_contact", "child_name", "text", "amount"):
         assert forbidden not in event_columns
-

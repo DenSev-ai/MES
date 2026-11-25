@@ -343,4 +343,3 @@ def test_next_action_and_unfinished_list_through_routes(client, groups, conn, cl
     )
     assert cleared.status_code == 303
     assert conn.execute("SELECT next_action_date FROM inquiry").fetchone()["next_action_date"] is None
-

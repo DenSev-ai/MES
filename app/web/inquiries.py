@@ -481,4 +481,3 @@ async def contact_execute_route(
         ),
         action_name="contact.execute", event_code="contact_recorded",
     )
-

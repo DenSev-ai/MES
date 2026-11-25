@@ -266,4 +266,3 @@ def test_reminder_interval_is_configurable(conn, business_id, group_id, clock):
     move_clock(clock, 1)
     claimed = claim_reminders(conn, business_id, clock.now_utc(), get_reminder_days(conn))
     assert claimed[0]["inquiry_id"] == inquiry_id
-
