@@ -148,9 +148,9 @@ CREATE TABLE direction (
   id INTEGER PRIMARY KEY,
   business_id INTEGER NOT NULL REFERENCES business(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  age_group TEXT,               -- legacy: перенесено в study_group (MES-D158)
-  lesson_format TEXT,           -- legacy: перенесено в study_group (MES-D158)
-  price_rub INTEGER,            -- legacy: перенесено в study_group (MES-D158)
+  age_group TEXT,               -- MES-D159: значение по умолчанию для групп
+  lesson_format TEXT,           -- MES-D159: значение по умолчанию для групп
+  price_rub INTEGER CHECK (price_rub IS NULL OR price_rub >= 0),
   note TEXT,
   UNIQUE (business_id, name, age_group)
 );
@@ -165,10 +165,10 @@ CREATE TABLE study_group (
   capacity INTEGER CHECK (capacity IS NULL OR capacity > 0),
   enrolled INTEGER CHECK (enrolled IS NULL OR enrolled >= 0),
   free_seats INTEGER CHECK (free_seats IS NULL OR free_seats >= 0),
-  age_group TEXT,                        -- MES-D158: возраст/класс группы
-  lesson_format TEXT,                    -- MES-D158: формат занятий группы
+  age_group TEXT,                        -- MES-D158: собственное значение группы
+  lesson_format TEXT,                    -- MES-D158: собственное значение группы
   price_rub INTEGER CHECK (price_rub IS NULL OR price_rub >= 0),
-                                         -- MES-D158: цена группы
+                                         -- MES-D158: собственное значение группы
   data_state TEXT NOT NULL DEFAULT 'unknown'
     CHECK (data_state IN ('actual','unknown')),
   status TEXT NOT NULL DEFAULT 'active'
