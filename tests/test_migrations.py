@@ -64,10 +64,11 @@ def seed_stage_two(conn: sqlite3.Connection, clock) -> dict[str, Any]:
 def test_migrations_create_agreed_schema(conn):
     tables = table_names(conn)
     views = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='view'")}
-    assert len(tables) == 30
+    assert len(tables) == 31
     assert "inquiry_event" in tables
+    assert "study_group_schedule" in tables
     assert "v_group_fill" in views
-    assert schema_version(conn) == 3
+    assert schema_version(conn) == 4
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
 
 
@@ -87,7 +88,10 @@ def test_migrations_are_idempotent(settings):
     try:
         first = apply_migrations(connection, settings.migrations_dir)
         second = apply_migrations(connection, settings.migrations_dir)
-        assert first == ["0001_init.sql", "0002_inquiry_events.sql", "0003_contact_cancellation.sql"]
+        assert first == [
+            "0001_init.sql", "0002_inquiry_events.sql", "0003_contact_cancellation.sql",
+            "0004_group_schedule.sql",
+        ]
         assert second == []
     finally:
         connection.close()
@@ -114,11 +118,17 @@ def test_upgrade_from_version_one_keeps_records_and_foreign_keys(tmp_path, clock
         ids = seed_stage_two(connection, clock)
 
         assert apply_migrations(connection, MIGRATIONS) == [
-            "0002_inquiry_events.sql", "0003_contact_cancellation.sql"
+            "0002_inquiry_events.sql", "0003_contact_cancellation.sql", "0004_group_schedule.sql"
         ]
-        assert schema_version(connection) == 3
+        assert schema_version(connection) == 4
         assert connection.execute("SELECT count(*) FROM inquiry").fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM study_group").fetchone()[0] == 2
+        assert [tuple(row) for row in connection.execute(
+            "SELECT group_id, weekday, start_time FROM study_group_schedule ORDER BY group_id, weekday"
+        )] == [
+            (1, 1, "15:30"), (1, 3, "15:30"),
+            (2, 1, "17:00"), (2, 3, "17:00"),
+        ]
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
 
         connection.execute(
@@ -169,8 +179,11 @@ def test_before_migration_hook_gets_current_and_pending(tmp_path):
             MIGRATIONS,
             before_migration=lambda current, pending: calls.append((current, tuple(pending))),
         )
-        assert applied == ["0001_init.sql", "0002_inquiry_events.sql", "0003_contact_cancellation.sql"]
-        assert calls == [(0, (1, 2, 3))]
+        assert applied == [
+            "0001_init.sql", "0002_inquiry_events.sql", "0003_contact_cancellation.sql",
+            "0004_group_schedule.sql",
+        ]
+        assert calls == [(0, (1, 2, 3, 4))]
         assert pending_migrations(MIGRATIONS, schema_version(connection)) == []
     finally:
         connection.close()
@@ -208,8 +221,8 @@ def test_failed_migration_rolls_back_ddl_and_version(tmp_path):
         assert "half_done" not in table_names(connection)
         # После отказа исправная миграция применяется, повтор версии 1 не выполняется.
         assert apply_migrations(connection, MIGRATIONS) == [
-            "0002_inquiry_events.sql", "0003_contact_cancellation.sql"
+            "0002_inquiry_events.sql", "0003_contact_cancellation.sql", "0004_group_schedule.sql"
         ]
-        assert schema_version(connection) == 3
+        assert schema_version(connection) == 4
     finally:
         connection.close()

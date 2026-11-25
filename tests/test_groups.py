@@ -6,16 +6,28 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.domain.groups import build_overview, evaluate_group
+from app.domain.groups import (
+    build_overview,
+    evaluate_group,
+    format_schedule,
+    schedule_pairs,
+    schedule_times,
+)
 from app.infra.db import scalar
 from app.services.business import create_business, create_owner
-from app.services.groups import create_direction, create_group, get_group, list_groups
+from app.services.groups import (
+    create_direction,
+    create_group,
+    get_group,
+    list_groups,
+    load_overview,
+)
 from app.web.common import get_conn, get_settings
 from app.web.groups import get_clock, router
 
 DIRECTION = {"name": "Учебное направление", "age_group": "", "lesson_format": "Очно", "price_rub": "0"}
-GROUP = {"weekday": ["3", "1"], "start_time": "15:30", "status": "recruiting",
-         "direction_id": "1", "capacity": "10", "enrolled": "7"}
+GROUP = {"weekday": ["3", "1"], "start_time_1": "15:30", "start_time_3": "17:00",
+         "status": "recruiting", "direction_id": "1", "capacity": "10", "enrolled": "7"}
 
 
 @pytest.fixture
@@ -67,16 +79,64 @@ def test_t_fr01_01_create_and_edit_direction_and_schedule(client, conn, business
     add_group(client)
     group = get_group(conn, business_id, 1)
     assert (group["weekdays"], group["start_time"], group["capacity"]) == ("1,3", "15:30", 10)
+    assert [tuple(row) for row in conn.execute(
+        "SELECT weekday, start_time FROM study_group_schedule WHERE group_id = 1 ORDER BY weekday"
+    )] == [(1, "15:30"), (3, "17:00")]
     assert group["direction"] == "Обновлённое направление"
     form = client.get("/groups/1")
     assert form.status_code == 200
-    assert "Пн, Ср 15:30" in form.text
+    assert "Пн 15:30, Ср 17:00" in form.text
     assert 'value="1" checked' in form.text
     assert 'value="3" checked' in form.text
+    assert 'name="start_time_1" value="15:30"' in form.text
+    assert 'name="start_time_3" value="17:00"' in form.text
     bad_input = client.post("/groups/1", data={**GROUP, "capacity": str(2**63)})
     assert bad_input.status_code == 400
     assert "число слишком велико" in bad_input.text
     assert get_group(conn, business_id, 1)["capacity"] == 10
+
+    changed = client.post("/groups/1", data={**GROUP, "start_time_3": "18:00"})
+    assert changed.status_code == 200
+    assert [tuple(row) for row in conn.execute(
+        "SELECT weekday, start_time FROM study_group_schedule WHERE group_id = 1 ORDER BY weekday"
+    )] == [(1, "15:30"), (3, "18:00")]
+    repeat = client.post("/groups/1", data={**GROUP, "start_time_3": "18:00"})
+    assert "повторная запись не выполнялась" in repeat.text
+    overview = load_overview(conn, business_id)
+    assert overview["groups"][0]["schedule"] == "Пн 15:30, Ср 18:00"
+
+
+def test_schedule_helpers_keep_time_per_day():
+    pairs = schedule_pairs("3,1", {"1": "15:30", "3": "17:00"})
+    assert pairs == ((1, "15:30"), (3, "17:00"))
+    assert format_schedule("3=17:00;1=15:30") == "Пн 15:30, Ср 17:00"
+    assert schedule_times("1=15:30;3=17:00") == {"1": "15:30", "3": "17:00"}
+    assert format_schedule("") == "не сообщено"
+    with pytest.raises(ValueError):
+        schedule_pairs("1,3", {"1": "15:30"})
+
+
+def test_t_fr01_07_schedule_requires_time_for_each_selected_day(client, conn, business_id):
+    add_direction(client)
+    response = client.post("/groups", data={**GROUP, "start_time_3": ""})
+    assert response.status_code == 400
+    assert "Укажите время начала для дня Ср" in response.text
+    assert scalar(conn, "SELECT count(*) FROM study_group") == 0
+
+
+def test_t_fr01_08_form_hints_calculated_free_seats(client, conn, business_id):
+    add_direction(client)
+    form = client.get("/groups/new")
+    assert form.status_code == 200
+    assert 'id="free-hint"' in form.text
+    assert "/static/group_form.js" in form.text
+    assert 'name="start_time_1"' in form.text
+    add_group(client, free_seats="")
+    group = get_group(conn, business_id, 1)
+    assert group["free_seats"] is None
+    page = client.get("/groups")
+    assert "Свободно 3" in page.text
+    assert "свободные места рассчитаны" in page.text
 
 
 def test_t_fr01_02_blank_values_stay_unknown_even_if_free_seats_reported(client, conn, business_id):

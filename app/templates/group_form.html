@@ -23,16 +23,20 @@
       </select>
     </label>
     <fieldset class="weekday-options">
-      <legend>Дни недели</legend>
+      <legend>Дни недели и время начала</legend>
       {% for day, label in weekdays.items() %}
-      <label><input type="checkbox" name="weekday" value="{{ day }}"{% if day|string in values.weekdays %} checked{% endif %}>{{ label }}</label>
+      <div class="weekday-row">
+        <label><input type="checkbox" name="weekday" value="{{ day }}"{% if day|string in values.weekdays %} checked{% endif %}>{{ label }}</label>
+        <input type="time" name="start_time_{{ day }}" value="{{ values.times.get(day|string, '') }}" aria-label="Время начала, {{ label }}">
+      </div>
       {% endfor %}
     </fieldset>
-    <label>Время начала <input type="time" name="start_time" value="{{ values.start_time }}" required></label>
+    <p class="muted">Время указывается для каждого выбранного дня отдельно.</p>
     <p class="muted">Оставьте числовое поле пустым, если значение не сообщено.</p>
     <label>Вместимость <input type="number" name="capacity" min="1" step="1" value="{{ values.capacity }}"></label>
     <label>Занято <input type="number" name="enrolled" min="0" step="1" value="{{ values.enrolled }}"></label>
     <label>Свободно <input type="number" name="free_seats" min="0" step="1" value="{{ values.free_seats }}"></label>
+    <p class="muted" id="free-hint">Свободные места: заполните вместимость и занято, чтобы увидеть расчёт.</p>
     <label>Статус
       <select name="status">
         {% for status, label in statuses.items() %}
@@ -50,3 +54,4 @@
   {% endif %}
 </section>
 {% endblock %}
+{% block scripts %}<script src="/static/group_form.js" defer></script>{% endblock %}

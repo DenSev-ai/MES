@@ -13,8 +13,8 @@ from typing import Any
 from ..domain.groups import (
     build_overview,
     data_state_for,
-    parse_start_time,
-    split_weekdays,
+    schedule_from_legacy,
+    schedule_legacy,
 )
 from ..infra.db import fetch_all, fetch_one, transaction
 from ..infra.logging import Journal
@@ -136,6 +136,7 @@ def _validated(
     enrolled: int | None,
     free_seats: int | None,
     status: str,
+    schedule: tuple[tuple[int, str], ...] | None = None,
 ) -> dict[str, Any]:
     if fetch_one(
         conn,
@@ -151,9 +152,12 @@ def _validated(
         raise GroupError("Занято: значение не может быть отрицательным")
     if free_seats is not None and free_seats < 0:
         raise GroupError("Свободно: значение не может быть отрицательным")
+    pairs = schedule if schedule is not None else schedule_from_legacy(weekdays, start_time)
+    days, first_time = schedule_legacy(pairs)
     return {
-        "weekdays": ",".join(str(day) for day in split_weekdays(weekdays)),
-        "start_time": parse_start_time(start_time),
+        "weekdays": days,
+        "start_time": first_time,
+        "schedule": tuple(sorted(pairs)),
         "data_state": data_state_for(capacity, enrolled),
     }
 
@@ -179,20 +183,26 @@ def create_group(
     business_id: int,
     *,
     direction_id: int,
-    weekdays: str,
-    start_time: str,
+    weekdays: str = "",
+    start_time: str = "",
     capacity: int | None = None,
     enrolled: int | None = None,
     free_seats: int | None = None,
     status: str = "active",
     note: str | None = None,
     now_iso: str,
+    schedule: tuple[tuple[int, str], ...] | None = None,
 ) -> int:
-    """Создаёт группу со снимком, если сообщено хотя бы одно число."""
+    """Создаёт группу со снимком, если сообщено хотя бы одно число.
+
+    `schedule` — расписание по дням (день, время). Прежние `weekdays` и
+    `start_time` принимаются для совместимости и раскладываются на все дни.
+    """
     with transaction(conn):
         _ensure_business(conn, business_id)
         values = _validated(
-            conn, business_id, direction_id, weekdays, start_time, capacity, enrolled, free_seats, status
+            conn, business_id, direction_id, weekdays, start_time,
+            capacity, enrolled, free_seats, status, schedule,
         )
         cursor = conn.execute(
             "INSERT INTO study_group (business_id, direction_id, weekdays, start_time, capacity,"
@@ -213,9 +223,28 @@ def create_group(
             ),
         )
         group_id = int(cursor.lastrowid)
+        _save_schedule(conn, group_id, values["schedule"])
         if any(value is not None for value in (capacity, enrolled, free_seats)):
             _capture(conn, group_id, capacity, enrolled, free_seats, now_iso)
     return group_id
+
+
+def _save_schedule(
+    conn: sqlite3.Connection, group_id: int, schedule: tuple[tuple[int, str], ...]
+) -> None:
+    conn.execute("DELETE FROM study_group_schedule WHERE group_id = ?", (group_id,))
+    conn.executemany(
+        "INSERT INTO study_group_schedule (group_id, weekday, start_time) VALUES (?,?,?)",
+        [(group_id, day, time) for day, time in schedule],
+    )
+
+
+def _current_schedule(conn: sqlite3.Connection, group_id: int) -> tuple[tuple[int, str], ...]:
+    rows = conn.execute(
+        "SELECT weekday, start_time FROM study_group_schedule WHERE group_id = ? ORDER BY weekday",
+        (group_id,),
+    ).fetchall()
+    return tuple((int(row["weekday"]), str(row["start_time"])) for row in rows)
 
 
 def update_group(
@@ -224,8 +253,8 @@ def update_group(
     group_id: int,
     *,
     direction_id: int,
-    weekdays: str,
-    start_time: str,
+    weekdays: str = "",
+    start_time: str = "",
     capacity: int | None,
     enrolled: int | None,
     free_seats: int | None,
@@ -233,19 +262,23 @@ def update_group(
     note: str | None,
     now_iso: str,
     journal: Journal | None = None,
+    schedule: tuple[tuple[int, str], ...] | None = None,
 ) -> bool:
     """Обновляет группу; возвращает False, если повторная запись ничего не меняет."""
     clean_note = _clean(note)
     with transaction(conn):
         current = get_group(conn, business_id, group_id)
         values = _validated(
-            conn, business_id, direction_id, weekdays, start_time, capacity, enrolled, free_seats, status
+            conn, business_id, direction_id, weekdays, start_time,
+            capacity, enrolled, free_seats, status, schedule,
         )
         occupancy_changed = (current["capacity"], current["enrolled"], current["free_seats"]) != (
             capacity, enrolled, free_seats
         )
+        schedule_changed = _current_schedule(conn, group_id) != values["schedule"]
         if (
             not occupancy_changed
+            and not schedule_changed
             and current["direction_id"] == direction_id
             and current["weekdays"] == values["weekdays"]
             and current["start_time"] == values["start_time"]
@@ -273,6 +306,8 @@ def update_group(
                 business_id,
             ),
         )
+        if schedule_changed:
+            _save_schedule(conn, group_id, values["schedule"])
         if occupancy_changed:
             _capture(conn, group_id, capacity, enrolled, free_seats, now_iso)
     if occupancy_changed and journal is not None:
@@ -285,7 +320,9 @@ GROUP_SELECT = (
     "SELECT g.id, g.business_id, g.direction_id, g.weekdays, g.start_time, g.capacity,"
     " g.enrolled, g.free_seats, g.data_state, g.status, g.note, g.updated_at,"
     " d.name AS direction, d.age_group, d.lesson_format, d.price_rub,"
-    " (SELECT max(s.captured_at) FROM occupancy_snapshot s WHERE s.group_id = g.id) AS data_at"
+    " (SELECT max(s.captured_at) FROM occupancy_snapshot s WHERE s.group_id = g.id) AS data_at,"
+    " (SELECT group_concat(s.weekday || '=' || s.start_time, ';')"
+    "   FROM study_group_schedule s WHERE s.group_id = g.id) AS schedule_raw"
     " FROM study_group g JOIN direction d ON d.id = g.direction_id AND d.business_id = g.business_id"
 )
 

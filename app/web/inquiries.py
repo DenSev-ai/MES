@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ..config import Settings
-from ..domain.groups import weekday_label
+from ..domain.groups import format_schedule
 from ..domain.inquiries import CHANNELS
 from ..infra.clock import Clock, clock
 from ..services.business import get_active_business
@@ -69,11 +69,13 @@ def _group_choices(conn: sqlite3.Connection, business_id: int) -> list[dict[str,
     for row in list_groups(conn, business_id):
         if row["status"] == "closed":
             continue
-        schedule = f"{weekday_label(str(row['weekdays']))} {row['start_time']}".strip()
+        schedule = format_schedule(str(row["schedule_raw"] or ""))
         label = str(row["direction"])
         if row["age_group"]:
             label += f" · {row['age_group']}"
-        result.append({"id": int(row["id"]), "label": f"{label} · {schedule}"})
+        if schedule and schedule != "не сообщено":
+            label += f" · {schedule}"
+        result.append({"id": int(row["id"]), "label": label})
     return result
 
 

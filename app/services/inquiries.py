@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Sequence
 
-from ..domain.groups import optional_int, weekday_label
+from ..domain.groups import format_schedule, optional_int, weekday_label
 from ..domain.inquiries import (
     EVENT_LABELS,
     UNFINISHED_STATUSES,
@@ -36,7 +36,9 @@ INQUIRY_SELECT = (
     "SELECT i.id, i.business_id, i.group_id, i.source, i.parent_name, i.parent_contact,"
     " i.child_name, i.child_age, i.status, i.contact_result, i.next_action_type,"
     " i.next_action_date, i.is_client, i.created_at, i.updated_at, i.last_contact_at,"
-    " d.name AS direction, d.age_group, g.weekdays, g.start_time, g.status AS group_status"
+    " d.name AS direction, d.age_group, g.weekdays, g.start_time, g.status AS group_status,"
+    " (SELECT group_concat(s.weekday || '=' || s.start_time, ';')"
+    "   FROM study_group_schedule s WHERE s.group_id = i.group_id) AS schedule_raw"
     " FROM inquiry i"
     " JOIN study_group g ON g.id = i.group_id"
     " JOIN direction d ON d.id = g.direction_id AND d.business_id = i.business_id"
@@ -274,7 +276,11 @@ def set_next_action(
 HISTORY_SELECT = (
     "SELECT e.id, e.type, e.from_status, e.to_status, e.reminder_no, e.occurred_at,"
     " fd.name AS from_direction, fw.weekdays AS from_weekdays, fw.start_time AS from_time,"
-    " td.name AS to_direction, tw.weekdays AS to_weekdays, tw.start_time AS to_time"
+    " (SELECT group_concat(s.weekday || '=' || s.start_time, ';')"
+    "   FROM study_group_schedule s WHERE s.group_id = e.from_group_id) AS from_schedule_raw,"
+    " td.name AS to_direction, tw.weekdays AS to_weekdays, tw.start_time AS to_time,"
+    " (SELECT group_concat(s.weekday || '=' || s.start_time, ';')"
+    "   FROM study_group_schedule s WHERE s.group_id = e.to_group_id) AS to_schedule_raw"
     " FROM inquiry_event e"
     " LEFT JOIN study_group fw ON fw.id = e.from_group_id"
     " LEFT JOIN direction fd ON fd.id = fw.direction_id"
@@ -283,19 +289,33 @@ HISTORY_SELECT = (
 )
 
 
-def _group_label(direction: object, weekdays: object, start_time: object) -> str:
+def _group_label(
+    direction: object,
+    schedule_raw: object = None,
+    weekdays: object = None,
+    start_time: object = None,
+) -> str:
     if not direction:
         return "группа не указана"
-    schedule = f"{weekday_label(str(weekdays or ''))} {str(start_time or '')}".strip()
-    return f"{direction} · {schedule}" if schedule else str(direction)
+    if schedule_raw:
+        schedule = format_schedule(str(schedule_raw))
+    else:
+        schedule = f"{weekday_label(str(weekdays or ''))} {str(start_time or '')}".strip()
+    return f"{direction} · {schedule}" if schedule and schedule != "не сообщено" else str(direction)
 
 
 def describe(row: sqlite3.Row, today_iso: str = "") -> dict[str, Any]:
     """Представление карточки для интерфейса и списков незавершённых."""
     item: dict[str, Any] = dict(row)
     item["status_label"] = status_label(item["status"])
-    item["schedule"] = f"{weekday_label(str(item.get('weekdays') or ''))} {item.get('start_time') or ''}".strip()
-    item["group_label"] = _group_label(item.get("direction"), item.get("weekdays"), item.get("start_time"))
+    item["schedule"] = (
+        format_schedule(str(item["schedule_raw"]))
+        if item.get("schedule_raw")
+        else f"{weekday_label(str(item.get('weekdays') or ''))} {item.get('start_time') or ''}".strip()
+    )
+    item["group_label"] = _group_label(
+        item.get("direction"), item.get("schedule_raw"), item.get("weekdays"), item.get("start_time")
+    )
     item["actions"] = actions_for(item["status"])
     item["can_change_group"] = can_change_group(item["status"])
     item["no_next_action"] = not item.get("next_action_date") and not item.get("next_action_type")
@@ -318,8 +338,8 @@ def history(conn: sqlite3.Connection, business_id: int, inquiry_id: int) -> list
         item["at_short"] = str(item["occurred_at"])[:16].replace("T", " ")
         if item["type"] == "group_changed":
             item["detail"] = (
-                f"{_group_label(item['from_direction'], item['from_weekdays'], item['from_time'])}"
-                f" → {_group_label(item['to_direction'], item['to_weekdays'], item['to_time'])}"
+                f"{_group_label(item['from_direction'], item.get('from_schedule_raw'), item['from_weekdays'], item['from_time'])}"
+                f" → {_group_label(item['to_direction'], item.get('to_schedule_raw'), item['to_weekdays'], item['to_time'])}"
             )
         elif item["type"] == "reminder_shown":
             item["detail"] = f"Напоминание №{item['reminder_no']}"
