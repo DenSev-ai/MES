@@ -199,7 +199,9 @@ class SecurityMiddleware:
         method = str(scope.get("method", "GET")).upper()
         if method in UNSAFE_METHODS:
             origin = headers.get("origin")
-            if origin is not None and not self._origin_allowed(origin):
+            if origin is not None and not self._origin_allowed(
+                origin, headers.get("sec-fetch-site")
+            ):
                 await self._reject(
                     scope, receive, send, 403, "security.origin_rejected", origin=origin
                 )
@@ -245,16 +247,27 @@ class SecurityMiddleware:
     def _host_allowed(self, value: str) -> bool:
         return value.strip().lower() in self.allowed_hosts
 
-    def _origin_allowed(self, value: str) -> bool:
+    def _origin_allowed(self, value: str, fetch_site: str | None = None) -> bool:
         """Сравнивает Origin по схеме, хосту и порту (без строкового совпадения).
 
         Браузеры и расширения присылают один и тот же Origin по-разному:
         с завершающим слэшем или в другом регистре. `null`, чужая схема,
         хост или порт отклоняются.
+
+        Отдельный случай — `Origin: null`: Chromium (включая Яндекс Браузер)
+        обнуляет Origin у отправки формы, если документ отдан с
+        `Referrer-Policy: no-referrer`, а этот заголовок требует MES-D117.
+        Поэтому `null` принимается как «заголовок недоступен»: основной
+        защитой остаётся CSRF-токен, а переходы, которые браузер помечает
+        как `cross-site`, отклоняются.
         """
         text = value.strip()
         if not text or len(text) > 200:
             return False
+        if text.lower() == "null":
+            if fetch_site is None:
+                return True
+            return fetch_site.strip().lower() in {"same-origin", "none"}
         parts = urlsplit(text)
         if parts.scheme.lower() != "http" or parts.hostname is None:
             return False

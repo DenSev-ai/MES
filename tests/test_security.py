@@ -285,12 +285,47 @@ def test_origin_with_trailing_slash_is_accepted(client: TestClient, base_url: st
     assert response.status_code == 303, response.text
 
 
-def test_null_origin_is_rejected(client: TestClient):
+def test_null_origin_is_accepted_for_same_origin_form(client: TestClient):
+    """Chromium обнуляет Origin при Referrer-Policy: no-referrer (MES-D117)."""
     token = csrf_token(client)
     response = client.post(
         "/businesses",
-        data={CSRF_FIELD: token, "owner_name": "Нулевой Origin"},
+        data={
+            CSRF_FIELD: token,
+            "owner_name": "Нулевой Origin",
+            "name": "Бизнес null",
+            "city": "Тестовый город",
+            "retention_days": "30",
+        },
         headers={"origin": "null"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303, response.text
+
+
+def test_null_origin_with_same_origin_fetch_is_accepted(client: TestClient):
+    token = csrf_token(client)
+    response = client.post(
+        "/businesses",
+        data={
+            CSRF_FIELD: token,
+            "owner_name": "Same origin",
+            "name": "Бизнес sec-fetch",
+            "city": "Тестовый город",
+            "retention_days": "30",
+        },
+        headers={"origin": "null", "sec-fetch-site": "same-origin"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303, response.text
+
+
+def test_null_origin_with_cross_site_fetch_is_rejected(client: TestClient):
+    token = csrf_token(client)
+    response = client.post(
+        "/businesses",
+        data={CSRF_FIELD: token, "owner_name": "Кросс-сайт"},
+        headers={"origin": "null", "sec-fetch-site": "cross-site"},
     )
     assert response.status_code == 403
 
