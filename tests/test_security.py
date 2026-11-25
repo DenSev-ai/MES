@@ -266,3 +266,58 @@ def test_token_is_not_stored_in_database_or_logs(client: TestClient, conn, setti
     log_file = settings.logs_dir / "mes.log"
     if log_file.exists():
         assert token not in log_file.read_text(encoding="utf-8")
+
+
+def test_origin_with_trailing_slash_is_accepted(client: TestClient, base_url: str):
+    token = csrf_token(client)
+    response = client.post(
+        "/businesses",
+        data={
+            CSRF_FIELD: token,
+            "owner_name": "Origin со слэшем",
+            "name": "Бизнес со слэшем",
+            "city": "Тестовый город",
+            "retention_days": "30",
+        },
+        headers={"origin": base_url + "/"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303, response.text
+
+
+def test_null_origin_is_rejected(client: TestClient):
+    token = csrf_token(client)
+    response = client.post(
+        "/businesses",
+        data={CSRF_FIELD: token, "owner_name": "Нулевой Origin"},
+        headers={"origin": "null"},
+    )
+    assert response.status_code == 403
+
+
+def test_origin_with_query_or_foreign_host_is_rejected(client: TestClient, base_url: str):
+    token = csrf_token(client)
+    for origin in (base_url + "/?next=1", "http://localhost:8765", "https://127.0.0.1:8765"):
+        response = client.post(
+            "/businesses",
+            data={CSRF_FIELD: token, "owner_name": "Чужой Origin"},
+            headers={"origin": origin},
+        )
+        assert response.status_code == 403, origin
+
+
+def test_origin_rejection_records_origin_without_token(client: TestClient, conn):
+    token = csrf_token(client)
+    client.post(
+        "/businesses",
+        data={CSRF_FIELD: token, "owner_name": "Диагностика"},
+        headers={"origin": "http://evil.example/"},
+    )
+    row = conn.execute(
+        "SELECT details_json FROM tech_log WHERE code = 'security.origin_rejected'"
+        " ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert row is not None
+    details = row["details_json"] or ""
+    assert "evil.example" in details
+    assert token not in details

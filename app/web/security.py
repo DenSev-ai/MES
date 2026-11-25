@@ -18,7 +18,7 @@ import hashlib
 import hmac
 import secrets
 import time
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.templating import Jinja2Templates
@@ -31,6 +31,7 @@ from ..config import Settings
 from ..infra.clock import clock
 from ..infra.db import connect
 from ..infra.logging import Journal
+from ..infra.sanitize import sanitize_text
 
 CSRF_FIELD = "csrf_token"
 SESSION_COOKIE = "mes_session"
@@ -176,14 +177,12 @@ class SecurityMiddleware:
         settings: Settings | None = None,
     ) -> None:
         self.app = app
+        self.host = host.lower()
         self.port = port
-        local_hosts = {f"{host}:{port}"}
-        local_origins = {f"http://{host}:{port}"}
+        local_hosts = {f"{self.host}:{port}"}
         if port == 80:
-            local_hosts.add(host)
-            local_origins.add(f"http://{host}")
+            local_hosts.add(self.host)
         self.allowed_hosts = frozenset(local_hosts)
-        self.allowed_origins = frozenset(local_origins)
         self.settings = settings
         self._secret = secrets.token_bytes(32)
 
@@ -200,8 +199,10 @@ class SecurityMiddleware:
         method = str(scope.get("method", "GET")).upper()
         if method in UNSAFE_METHODS:
             origin = headers.get("origin")
-            if origin is not None and origin.strip().lower() not in self.allowed_origins:
-                await self._reject(scope, receive, send, 403, "security.origin_rejected")
+            if origin is not None and not self._origin_allowed(origin):
+                await self._reject(
+                    scope, receive, send, 403, "security.origin_rejected", origin=origin
+                )
                 return
 
         session_id = _cookie_value(headers.get("cookie", ""), SESSION_COOKIE)
@@ -244,6 +245,29 @@ class SecurityMiddleware:
     def _host_allowed(self, value: str) -> bool:
         return value.strip().lower() in self.allowed_hosts
 
+    def _origin_allowed(self, value: str) -> bool:
+        """Сравнивает Origin по схеме, хосту и порту (без строкового совпадения).
+
+        Браузеры и расширения присылают один и тот же Origin по-разному:
+        с завершающим слэшем или в другом регистре. `null`, чужая схема,
+        хост или порт отклоняются.
+        """
+        text = value.strip()
+        if not text or len(text) > 200:
+            return False
+        parts = urlsplit(text)
+        if parts.scheme.lower() != "http" or parts.hostname is None:
+            return False
+        if parts.username or parts.password or parts.query or parts.fragment:
+            return False
+        if parts.path not in ("", "/"):
+            return False
+        try:
+            port = parts.port or 80
+        except ValueError:
+            return False
+        return parts.hostname.lower() == self.host and port == self.port
+
     async def _reject(
         self,
         scope: Scope,
@@ -251,8 +275,10 @@ class SecurityMiddleware:
         send: Send,
         status: int,
         code: str,
+        *,
+        origin: str | None = None,
     ) -> None:
-        self._log_rejection(code, scope)
+        self._log_rejection(code, scope, origin)
         message = REJECTION_MESSAGES.get(code, "Запрос отклонён.")
         body = (
             '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
@@ -268,13 +294,23 @@ class SecurityMiddleware:
         response.headers["Cache-Control"] = "no-store"
         await response(scope, receive, send)
 
-    def _log_rejection(self, code: str, scope: Scope) -> None:
-        """Запись отказа в техжурнал без токена, заголовков и тела формы."""
+    def _log_rejection(self, code: str, scope: Scope, origin: str | None = None) -> None:
+        """Запись отказа в техжурнал без токена и тела формы.
+
+        Для отказа по Origin сохраняется полученное значение (URL без ПД),
+        чтобы оператор видел причину; токен, куки и данные формы не пишутся.
+        """
         if self.settings is None:
             return
         try:
             if not self.settings.db_path.exists():
                 return
+            details = {
+                "method": str(scope.get("method", "")).upper(),
+                "path": str(scope.get("path", ""))[:120],
+            }
+            if origin is not None:
+                details["origin"] = sanitize_text(origin)[:120]
             conn = connect(self.settings.db_path)
             try:
                 Journal(conn, self.settings.logs_dir, clock).tech(
@@ -282,10 +318,7 @@ class SecurityMiddleware:
                     MODULE,
                     code,
                     REJECTION_MESSAGES.get(code, "Запрос отклонён"),
-                    {
-                        "method": str(scope.get("method", "")).upper(),
-                        "path": str(scope.get("path", ""))[:120],
-                    },
+                    details,
                 )
             finally:
                 conn.close()
