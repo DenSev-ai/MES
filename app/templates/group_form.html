@@ -22,9 +22,14 @@
         {% endfor %}
       </select>
     </label>
-    <label>Возраст или класс <input name="age_group" maxlength="120" value="{{ values.age_group }}"></label>
-    <label>Формат занятий <input name="lesson_format" maxlength="120" value="{{ values.lesson_format }}"></label>
-    <label>Цена, ₽ <input type="number" name="price_rub" min="0" step="1" value="{{ values.price_rub }}"></label>
+    <label>Возраст или класс <input name="age_group" maxlength="120" value="{{ values.age_group }}" placeholder="{{ inherited.age_group }}"></label>
+    <label>Формат занятий <input name="lesson_format" maxlength="120" value="{{ values.lesson_format }}" placeholder="{{ inherited.lesson_format }}"></label>
+    <label>Цена, ₽ <input type="number" name="price_rub" min="0" step="1" value="{{ values.price_rub }}" placeholder="{{ inherited.price_rub }}"></label>
+    {% if inherited.age_group or inherited.lesson_format or inherited.price_rub %}
+    <p class="muted">Из направления: возраст {{ inherited.age_group or "—" }}, формат {{ inherited.lesson_format or "—" }}, цена {{ inherited.price_rub or "—" }}. Значения, заполненные здесь, главнее (MES-D159).</p>
+    {% else %}
+    <p class="muted">Пустые поля берут значения из направления. Значения, заполненные здесь, главнее (MES-D159).</p>
+    {% endif %}
     <fieldset class="weekday-options">
       <legend>Дни недели и время начала</legend>
       {% for day, label in weekdays.items() %}

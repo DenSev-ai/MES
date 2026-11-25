@@ -42,7 +42,7 @@ from .common import get_conn, get_settings, journal_for, parse_form_multi, templ
 router = APIRouter()
 templates = templates_for()
 
-DIRECTION_FIELDS = ("name", "note")
+DIRECTION_FIELDS = ("name", "age_group", "lesson_format", "price_rub", "note")
 
 FORM_DEFAULTS: dict[str, Any] = {
     "direction_id": "",
@@ -96,9 +96,9 @@ def _values_from_group(group: sqlite3.Row) -> dict[str, Any]:
         "direction_id": str(group["direction_id"]),
         "weekdays": [day for day in str(group["weekdays"]).split(",") if day],
         "times": times,
-        "age_group": group["age_group"] or "",
-        "lesson_format": group["lesson_format"] or "",
-        "price_rub": "" if group["price_rub"] is None else str(group["price_rub"]),
+        "age_group": group["group_age_group"] or "",
+        "lesson_format": group["group_lesson_format"] or "",
+        "price_rub": "" if group["group_price_rub"] is None else str(group["group_price_rub"]),
         "capacity": "" if group["capacity"] is None else str(group["capacity"]),
         "enrolled": "" if group["enrolled"] is None else str(group["enrolled"]),
         "free_seats": "" if group["free_seats"] is None else str(group["free_seats"]),
@@ -132,6 +132,15 @@ def _group_form(
         "warning": warning,
         "weekdays": WEEKDAYS,
         "statuses": STATUS_LABELS,
+        "inherited": (
+            {
+                "age_group": group["direction_age_group"] or "",
+                "lesson_format": group["direction_lesson_format"] or "",
+                "price_rub": "" if group["direction_price_rub"] is None else str(group["direction_price_rub"]),
+            }
+            if group is not None
+            else {"age_group": "", "lesson_format": "", "price_rub": ""}
+        ),
     }
     return templates.TemplateResponse(request, "group_form.html", context, status_code=status_code)
 
@@ -250,7 +259,7 @@ async def _save_direction(
     values = {field: _first(form, field) for field in DIRECTION_FIELDS}
     creating = direction_id is None
     try:
-        fields = dict(values)
+        fields = {**values, "price_rub": optional_int(values["price_rub"], "Цена")}
         if creating:
             direction_id = create_direction(conn, business_id, **fields)
         else:

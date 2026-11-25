@@ -137,11 +137,14 @@
   <h2>Направления</h2>
   {% if directions %}
   <div class="table-scroll"><table>
-    <thead><tr><th>Название</th><th>Групп</th><th></th></tr></thead>
+    <thead><tr><th>Название</th><th>Возраст</th><th>Формат</th><th>Цена, ₽</th><th>Групп</th><th></th></tr></thead>
     <tbody>
       {% for direction in directions %}
       <tr>
         <td>{{ direction.name }}</td>
+        <td>{{ direction.age_group or "—" }}</td>
+        <td>{{ direction.lesson_format or "—" }}</td>
+        <td>{{ direction.price_rub if direction.price_rub is not none else "не сообщено" }}</td>
         <td>{{ direction.groups_count }}</td>
         <td><a href="/directions/{{ direction.id }}">Изменить</a></td>
       </tr>

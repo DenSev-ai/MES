@@ -8,6 +8,11 @@
   <form method="post" action="/directions{% if direction_id %}/{{ direction_id }}{% endif %}">
     {{ csrf_field(request) }}
     <label>Название <input name="name" value="{{ values.get('name', '') }}" required></label>
+    <label>Возраст или класс <input name="age_group" maxlength="120" value="{{ values.get('age_group') or '' }}"></label>
+    <label>Формат занятий <input name="lesson_format" maxlength="120" value="{{ values.get('lesson_format') or '' }}"></label>
+    {% set price = values.get('price_rub') %}
+    <label>Цена, ₽ <input type="number" name="price_rub" min="0" step="1" value="{{ price if price is not none else '' }}"></label>
+    <p class="muted">Эти значения применяются к группам, у которых свои поля не заполнены (MES-D159).</p>
     <label>Примечание <textarea name="note" rows="3">{{ values.get('note') or '' }}</textarea></label>
     <button type="submit">Сохранить</button>
     <a href="/groups">Назад к группам</a>
