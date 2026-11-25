@@ -45,6 +45,7 @@
   <p class="muted">Карточка ведётся по FR-03: группа обязательна, статусы меняются только допустимыми действиями.</p>
   <p class="actions"><a href="/inquiries/new">Новое обращение</a></p>
   <form method="post" action="/inquiries/settings" class="row">
+    {{ csrf_field(request) }}
     <label>Интервал напоминаний, дней
       <input type="number" name="reminder_days" min="1" max="365" step="1" value="{{ reminder_days }}" required>
     </label>

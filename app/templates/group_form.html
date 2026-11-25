@@ -11,6 +11,7 @@
   {% if warning %}<p class="warn">{{ warning }}. Значения сохранены как введены.</p>{% endif %}
   {% if directions %}
   <form method="post" action="/groups{% if group %}/{{ group.id }}{% endif %}">
+    {{ csrf_field(request) }}
     <label>Направление
       <select name="direction_id" required>
         <option value="">Выберите направление</option>

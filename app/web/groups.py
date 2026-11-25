@@ -12,10 +12,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from ..config import Settings
-from ..config import settings as app_settings
 from ..domain.groups import STATUS_LABELS, WEEKDAYS, evaluate_group, optional_int, weekday_label
 from ..infra.clock import Clock, clock
 from ..scheduler import claim_occupancy_reminder
@@ -30,10 +28,10 @@ from ..services.groups import (
     update_direction,
     update_group,
 )
-from .common import get_conn, get_settings, journal_for, parse_form_multi
+from .common import get_conn, get_settings, journal_for, parse_form_multi, templates_for
 
 router = APIRouter()
-templates = Jinja2Templates(directory=str(app_settings.templates_dir))
+templates = templates_for()
 
 DIRECTION_FIELDS = ("name", "age_group", "lesson_format", "price_rub", "note")
 

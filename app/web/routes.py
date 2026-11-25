@@ -6,10 +6,8 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from ..config import Settings
-from ..config import settings as app_settings
 from ..infra.clock import clock
 from ..infra.db import scalar
 from ..infra.migrate import schema_version
@@ -25,10 +23,10 @@ from ..services.business import (
     list_businesses,
     set_active_business,
 )
-from .common import get_conn, get_settings, journal_for as _journal, parse_form
+from .common import get_conn, get_settings, journal_for as _journal, parse_form, templates_for
 
 router = APIRouter()
-templates = Jinja2Templates(directory=str(app_settings.templates_dir))
+templates = templates_for()
 
 
 @router.get("/", response_class=HTMLResponse)

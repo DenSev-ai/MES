@@ -6,6 +6,7 @@
   <h2>{{ title }}</h2>
   {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/directions{% if direction_id %}/{{ direction_id }}{% endif %}">
+    {{ csrf_field(request) }}
     <label>Название <input name="name" value="{{ values.get('name', '') }}" required></label>
     <label>Возраст или класс <input name="age_group" value="{{ values.get('age_group') or '' }}"></label>
     <label>Формат занятий <input name="lesson_format" value="{{ values.get('lesson_format') or '' }}"></label>

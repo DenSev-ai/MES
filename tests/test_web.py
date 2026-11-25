@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -17,12 +18,24 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 
+BASE_URL = "http://127.0.0.1:8765"
+TOKEN_PATTERN = re.compile(r'name="csrf_token" value="([^"]+)"')
+
 
 @pytest.fixture(scope="module")
 def client():
     (_TMP / "backup").mkdir(parents=True, exist_ok=True)
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url=BASE_URL) as test_client:
         yield test_client
+
+
+def csrf_token(client: TestClient) -> str:
+    """Токен из формы главной страницы (MES-D117)."""
+    page = client.get("/")
+    assert page.status_code == 200
+    match = TOKEN_PATTERN.search(page.text)
+    assert match is not None, "На странице нет поля csrf_token"
+    return match.group(1)
 
 
 def test_health_reports_schema_version(client: TestClient):
@@ -42,6 +55,7 @@ def test_business_creation_flow(client: TestClient):
     response = client.post(
         "/businesses",
         data={
+            "csrf_token": csrf_token(client),
             "owner_name": "Ольга",
             "owner_contact": "+7 900 111-22-33",
             "name": "БАБА-КЛАВА",
@@ -66,10 +80,14 @@ def test_inquiries_pages_are_reachable(client: TestClient):
 
 
 def test_backup_and_restore_check_via_interface(client: TestClient):
-    created = client.post("/backup/run", follow_redirects=True)
+    created = client.post(
+        "/backup/run", data={"csrf_token": csrf_token(client)}, follow_redirects=True
+    )
     assert created.status_code == 200
     assert "Резервная копия создана" in created.text
 
-    verified = client.post("/backup/verify", follow_redirects=True)
+    verified = client.post(
+        "/backup/verify", data={"csrf_token": csrf_token(client)}, follow_redirects=True
+    )
     assert verified.status_code == 200
     assert "Проверка восстановления пройдена" in verified.text

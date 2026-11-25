@@ -6,6 +6,7 @@
   {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
   {% if groups %}
   <form method="post" action="/inquiries">
+    {{ csrf_field(request) }}
     <label>Группа
       <select name="group_id" required>
         <option value="">Выберите группу</option>

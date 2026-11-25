@@ -12,10 +12,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from ..config import Settings
-from ..config import settings as app_settings
 from ..domain.groups import weekday_label
 from ..domain.inquiries import CHANNELS
 from ..infra.clock import Clock, clock
@@ -44,10 +42,10 @@ from ..services.inquiries import (
     set_next_action,
     unfinished_buckets,
 )
-from .common import get_conn, get_settings, journal_for, parse_form
+from .common import get_conn, get_settings, journal_for, parse_form, templates_for
 
 router = APIRouter()
-templates = Jinja2Templates(directory=str(app_settings.templates_dir))
+templates = templates_for()
 
 FORM_DEFAULTS: dict[str, str] = {
     "group_id": "",

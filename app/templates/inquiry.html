@@ -41,6 +41,7 @@
   {% if card.actions %}
   {% for action in card.actions %}
   <form method="post" action="/inquiries/{{ card.id }}/action">
+    {{ csrf_field(request) }}
     <input type="hidden" name="action" value="{{ action.key }}">
     {% if action.requires_payment %}
     <label class="checkbox"><input type="checkbox" name="payment_confirmed" value="yes" required> Подтверждаю фактическое получение оплаты, в том числе частичной (MES-D150)</label>
@@ -57,6 +58,7 @@
 <section class="card">
   <h2>Смена группы до записи</h2>
   <form method="post" action="/inquiries/{{ card.id }}/group">
+    {{ csrf_field(request) }}
     <label>Новая группа
       <select name="group_id">
         {% for group in groups %}
@@ -73,6 +75,7 @@
 <section class="card">
   <h2>Следующее действие</h2>
   <form method="post" action="/inquiries/{{ card.id }}/next-action">
+    {{ csrf_field(request) }}
     <label>Тип <input type="text" name="next_action_type" maxlength="60" value="{{ card.next_action_type or '' }}"></label>
     <label>Дата <input type="date" name="next_action_date" value="{{ card.next_action_short }}"></label>
     <button type="submit">Сохранить</button>
@@ -97,14 +100,17 @@
         <td>
           {% if contact.state == "подготовлено" %}
           <form method="post" action="/inquiries/{{ card.id }}/contacts/{{ contact.id }}/approve">
+            {{ csrf_field(request) }}
             <button type="submit">Подтвердить</button>
           </form>
           {% elif contact.state == "подтверждено" %}
           <form method="post" action="/inquiries/{{ card.id }}/contacts/{{ contact.id }}/execute">
+            {{ csrf_field(request) }}
             <input type="text" name="result" maxlength="500" placeholder="Результат контакта" required>
             <button type="submit">Отметить выполнение</button>
           </form>
           <form method="post" action="/inquiries/{{ card.id }}/contacts/{{ contact.id }}/cancel">
+            {{ csrf_field(request) }}
             <input type="text" name="reason" maxlength="300" placeholder="Причина отмены" required>
             <button type="submit">Отменить подтверждение</button>
           </form>
@@ -119,6 +125,7 @@
   {% endif %}
 
   <form method="post" action="/inquiries/{{ card.id }}/contacts">
+    {{ csrf_field(request) }}
     <label>Канал
       <select name="channel">
         {% for key, label in channels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
