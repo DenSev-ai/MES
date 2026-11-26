@@ -46,8 +46,8 @@
     {% else %}
       <p>Записей о копировании нет.</p>
     {% endif %}
-    <form method="post" action="/backup/run"><button type="submit">Создать копию сейчас</button></form>
-    <form method="post" action="/backup/verify"><button type="submit">Проверить восстановление</button></form>
+    <form method="post" action="/backup/run">{{ csrf_field(request) }}<button type="submit">Создать копию сейчас</button></form>
+    <form method="post" action="/backup/verify">{{ csrf_field(request) }}<button type="submit">Проверить восстановление</button></form>
   </div>
 </section>
 
@@ -66,6 +66,7 @@
         <td>{{ business["retention_days"] }} дн.</td>
         <td>
           <form method="post" action="/businesses/{{ business['id'] }}/select">
+            {{ csrf_field(request) }}
             <button type="submit" {% if active and active["id"] == business["id"] %}disabled{% endif %}>Выбрать</button>
           </form>
         </td>

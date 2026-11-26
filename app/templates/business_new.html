@@ -5,6 +5,7 @@
   <h2>Новый бизнес</h2>
   {% if error %}<div class="banner error">{{ error }}</div>{% endif %}
   <form method="post" action="/businesses">
+    {{ csrf_field(request) }}
     {% if owners_count %}
       <label>ID существующего владельца (необязательно)
         <input type="number" name="owner_id" min="1" placeholder="например, 1">

@@ -12,11 +12,18 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from ..config import Settings
-from ..config import settings as app_settings
-from ..domain.groups import STATUS_LABELS, WEEKDAYS, evaluate_group, optional_int, weekday_label
+from ..domain.groups import (
+    STATUS_LABELS,
+    WEEKDAYS,
+    evaluate_group,
+    format_schedule,
+    optional_int,
+    schedule_pairs,
+    schedule_times,
+    weekday_label,
+)
 from ..infra.clock import Clock, clock
 from ..scheduler import claim_occupancy_reminder
 from ..services.business import get_active_business
@@ -30,17 +37,20 @@ from ..services.groups import (
     update_direction,
     update_group,
 )
-from .common import get_conn, get_settings, journal_for, parse_form_multi
+from .common import get_conn, get_settings, journal_for, parse_form_multi, templates_for
 
 router = APIRouter()
-templates = Jinja2Templates(directory=str(app_settings.templates_dir))
+templates = templates_for()
 
 DIRECTION_FIELDS = ("name", "age_group", "lesson_format", "price_rub", "note")
 
 FORM_DEFAULTS: dict[str, Any] = {
     "direction_id": "",
     "weekdays": [],
-    "start_time": "",
+    "times": {str(day): "" for day in WEEKDAYS},
+    "age_group": "",
+    "lesson_format": "",
+    "price_rub": "",
     "capacity": "",
     "enrolled": "",
     "free_seats": "",
@@ -62,7 +72,10 @@ def _values_from_form(form: dict[str, list[str]]) -> dict[str, Any]:
     return {
         "direction_id": _first(form, "direction_id"),
         "weekdays": [value for value in form.get("weekday", []) if value.strip()],
-        "start_time": _first(form, "start_time"),
+        "times": {str(day): _first(form, f"start_time_{day}") for day in WEEKDAYS},
+        "age_group": _first(form, "age_group"),
+        "lesson_format": _first(form, "lesson_format"),
+        "price_rub": _first(form, "price_rub"),
         "capacity": _first(form, "capacity"),
         "enrolled": _first(form, "enrolled"),
         "free_seats": _first(form, "free_seats"),
@@ -72,10 +85,20 @@ def _values_from_form(form: dict[str, list[str]]) -> dict[str, Any]:
 
 
 def _values_from_group(group: sqlite3.Row) -> dict[str, Any]:
+    times = {str(day): "" for day in WEEKDAYS}
+    if "schedule_raw" in group.keys() and group["schedule_raw"]:
+        times.update(schedule_times(str(group["schedule_raw"])))
+    else:
+        for day in str(group["weekdays"]).split(","):
+            if day.strip():
+                times[day.strip()] = str(group["start_time"])
     return {
         "direction_id": str(group["direction_id"]),
         "weekdays": [day for day in str(group["weekdays"]).split(",") if day],
-        "start_time": group["start_time"],
+        "times": times,
+        "age_group": group["group_age_group"] or "",
+        "lesson_format": group["group_lesson_format"] or "",
+        "price_rub": "" if group["group_price_rub"] is None else str(group["group_price_rub"]),
         "capacity": "" if group["capacity"] is None else str(group["capacity"]),
         "enrolled": "" if group["enrolled"] is None else str(group["enrolled"]),
         "free_seats": "" if group["free_seats"] is None else str(group["free_seats"]),
@@ -100,11 +123,24 @@ def _group_form(
         "directions": list_directions(conn, int(active["id"])),
         "values": values,
         "group": group,
-        "schedule": f"{weekday_label(group['weekdays'])} {group['start_time']}" if group else "",
+        "schedule": (
+            format_schedule(str(group["schedule_raw"]))
+            if group is not None and group["schedule_raw"]
+            else (f"{weekday_label(group['weekdays'])} {group['start_time']}" if group else "")
+        ),
         "error": error,
         "warning": warning,
         "weekdays": WEEKDAYS,
         "statuses": STATUS_LABELS,
+        "inherited": (
+            {
+                "age_group": group["direction_age_group"] or "",
+                "lesson_format": group["direction_lesson_format"] or "",
+                "price_rub": "" if group["direction_price_rub"] is None else str(group["direction_price_rub"]),
+            }
+            if group is not None
+            else {"age_group": "", "lesson_format": "", "price_rub": ""}
+        ),
     }
     return templates.TemplateResponse(request, "group_form.html", context, status_code=status_code)
 
@@ -117,8 +153,10 @@ def _group_fields(values: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Выберите хотя бы один день недели")
     return {
         "direction_id": int(values["direction_id"]),
-        "weekdays": ",".join(values["weekdays"]),
-        "start_time": values["start_time"],
+        "schedule": schedule_pairs(",".join(values["weekdays"]), values["times"]),
+        "age_group": values["age_group"],
+        "lesson_format": values["lesson_format"],
+        "price_rub": optional_int(values["price_rub"], "Цена"),
         "capacity": optional_int(values["capacity"], "Вместимость", 1),
         "enrolled": optional_int(values["enrolled"], "Занято", 0),
         "free_seats": optional_int(values["free_seats"], "Свободно", 0),

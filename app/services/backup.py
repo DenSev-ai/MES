@@ -22,6 +22,7 @@ from ..config import Settings
 from ..infra.clock import Clock
 from ..infra.db import fetch_one, transaction
 from ..infra.logging import Journal
+from ..infra.migrate import MigrationError
 from ..infra.secrets import SecretStore, get_backup_passphrase
 from .business import get_setting, set_setting
 
@@ -225,3 +226,42 @@ def verify_archive(
 
 def latest_backup(conn: sqlite3.Connection) -> sqlite3.Row | None:
     return fetch_one(conn, "SELECT * FROM backup_log ORDER BY id DESC LIMIT 1")
+
+
+def pre_migration_backup(
+    conn: sqlite3.Connection,
+    settings: Settings,
+    clock: Clock,
+    current_version: int,
+    pending_versions: list[int],
+) -> None:
+    """Копия существующей базы перед миграцией (ARCHITECTURE.md, 10.4).
+
+    Для новой (пустой) базы копия не требуется. Если копию создать нельзя,
+    миграция не выполняется: приложение останавливается с понятной причиной,
+    а схема остаётся прежней.
+
+    Копия записывается в `backup_log` с видом `manual`: схема версии 1
+    допускает только согласованный перечень видов, а намерение фиксируется
+    отдельной записью техжурнала `schema.backup_before_migration`.
+    """
+    if current_version < 1 or not pending_versions:
+        return
+    journal = Journal(conn, settings.logs_dir, clock)
+    try:
+        result = create_backup(conn, settings, journal, clock, kind="manual", force=True)
+    except Exception as exc:  # noqa: BLE001 — любая причина блокирует миграцию
+        raise MigrationError(f"Копия перед миграцией не создана: {exc}") from exc
+    if result["kind"] != "manual":
+        raise MigrationError(
+            "Копия перед миграцией не создана: каталог резервных копий недоступен"
+            f" ({settings.backup_dir}). Подключите внешний носитель и запустите MES снова."
+        )
+    journal.tech(
+        "info",
+        "MOD-SETTINGS",
+        "schema.backup_before_migration",
+        "Создана копия базы перед миграцией",
+        {"from_version": current_version, "to_versions": pending_versions,
+         "path": result.get("path")},
+    )

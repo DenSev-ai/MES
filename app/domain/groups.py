@@ -74,6 +74,55 @@ def parse_start_time(raw: str) -> str:
     return f"{hour:02d}:{minute:02d}"
 
 
+def schedule_pairs(weekdays: str, times: Mapping[str, str]) -> tuple[tuple[int, str], ...]:
+    """Расписание по дням: каждому выбранному дню — своё время начала."""
+    pairs: list[tuple[int, str]] = []
+    for day in split_weekdays(weekdays):
+        raw = times.get(str(day), "")
+        if not (raw or "").strip():
+            raise ValueError(f"Укажите время начала для дня {WEEKDAYS[day]}")
+        pairs.append((day, parse_start_time(raw)))
+    return tuple(pairs)
+
+
+def schedule_from_legacy(weekdays: str, start_time: str) -> tuple[tuple[int, str], ...]:
+    """Прежний формат «дни + одно время» → расписание по дням."""
+    value = parse_start_time(start_time)
+    return tuple((day, value) for day in split_weekdays(weekdays))
+
+
+def schedule_legacy(pairs: tuple[tuple[int, str], ...]) -> tuple[str, str]:
+    """Совместимое представление: дни строкой и время первого дня."""
+    if not pairs:
+        raise ValueError("Укажите хотя бы один день недели")
+    ordered = sorted(pairs)
+    return ",".join(str(day) for day, _ in ordered), ordered[0][1]
+
+
+def format_schedule(raw: str) -> str:
+    """Строка расписания из БД ('1=15:30;3=17:00') → «Пн 15:30, Ср 17:00»."""
+    pairs: list[tuple[int, str]] = []
+    for part in (raw or "").split(";"):
+        day, _, time = part.partition("=")
+        text = day.strip()
+        if text.isdigit() and int(text) in WEEKDAYS and time.strip():
+            pairs.append((int(text), time.strip()))
+    if not pairs:
+        return "не сообщено"
+    return ", ".join(f"{WEEKDAYS[day]} {time}" for day, time in sorted(set(pairs)))
+
+
+def schedule_times(raw: str) -> dict[str, str]:
+    """Времена по дням для формы: {'1': '15:30', '3': '17:00'}."""
+    times: dict[str, str] = {}
+    for part in (raw or "").split(";"):
+        day, _, time = part.partition("=")
+        text = day.strip()
+        if text.isdigit() and int(text) in WEEKDAYS and time.strip():
+            times[text] = time.strip()
+    return times
+
+
 def optional_int(raw: str | int | None, field: str, minimum: int = 0) -> int | None:
     """Разбирает необязательное целое; пустое значение остаётся «не сообщено»."""
     if raw is None:
@@ -189,7 +238,9 @@ def build_overview(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "mismatch_text": load.mismatch_text,
                 "weekdays_label": weekday_label(item.get("weekdays", "")),
                 "schedule": (
-                    f"{weekday_label(item.get('weekdays', ''))} {item.get('start_time', '')}".strip()
+                    format_schedule(item.get("schedule_raw", ""))
+                    if item.get("schedule_raw")
+                    else f"{weekday_label(item.get('weekdays', ''))} {item.get('start_time', '')}".strip()
                 ),
                 "status_label": STATUS_LABELS.get(item.get("status", ""), item.get("status", "")),
                 "data_state_label": DATA_STATE_LABELS.get(data_state, data_state),

@@ -10,8 +10,23 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_PORT = 8765
 DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
+
+
+def _env_port(default: int) -> int:
+    """Порт из MES_PORT; проверка Host использует это же значение."""
+    raw = os.environ.get("MES_PORT")
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if 1 <= value <= 65535 else default
+
+
+PORT = _env_port(DEFAULT_PORT)
 
 
 def _env_path(name: str, default: Path) -> Path:
@@ -25,7 +40,7 @@ class Settings:
 
     base_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent)
     host: str = DEFAULT_HOST
-    port: int = DEFAULT_PORT
+    port: int = PORT
     timezone: str = "Europe/Moscow"
     db_filename: str = "mes.sqlite3"
     storage_limit_mb: int = 2048

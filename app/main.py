@@ -17,8 +17,11 @@ from .infra.db import connect
 from .infra.logging import Journal
 from .infra.migrate import apply_migrations
 from .scheduler import build_scheduler, catch_up
+from .services.backup import pre_migration_backup
 from .web.groups import router as groups_router
+from .web.inquiries import router as inquiries_router
 from .web.routes import router
+from .web.security import install_security
 
 settings = load_settings()
 
@@ -28,7 +31,13 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     conn = connect(settings.db_path)
     try:
-        applied = apply_migrations(conn, settings.migrations_dir)
+        applied = apply_migrations(
+            conn,
+            settings.migrations_dir,
+            before_migration=lambda current, pending: pre_migration_backup(
+                conn, settings, clock, current, pending
+            ),
+        )
         journal = Journal(conn, settings.logs_dir, clock)
         if applied:
             journal.tech("info", "MOD-SETTINGS", "schema.migrated",
@@ -50,6 +59,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="MES — Marketing Engine", version="0.1.0", lifespan=lifespan)
+install_security(app, settings)
 app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")
 app.include_router(router)
 app.include_router(groups_router)
+app.include_router(inquiries_router)

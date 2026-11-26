@@ -89,6 +89,16 @@ button:hover:not(:disabled) { background: #1a5fcc; }
 .muted { color: var(--muted); font-size: 12px; }
 .warn { color: var(--warn); font-weight: 600; }
 
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.row label { margin-bottom: 0; }
+form + form { margin-top: 8px; }
+label.checkbox { display: flex; align-items: center; gap: 6px; }
+label.checkbox input { width: auto; margin: 0; }
+.weekday-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.weekday-row label { display: flex; align-items: center; gap: 6px; margin-bottom: 0; min-width: 64px; }
+.weekday-row input[type="time"] { width: 140px; margin-bottom: 0; }
+.actions a { margin-right: 12px; }
+
 .footer {
   padding: 12px 24px;
   color: var(--muted);
