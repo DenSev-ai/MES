@@ -1,12 +1,19 @@
 """T-FR12: резервное копирование при изменениях, шифрование и проверка восстановления."""
 
+from __future__ import annotations
+
+import io
+import zipfile
 from pathlib import Path
 
 import pytest
 
+from app.adapters.archive import encrypt as encrypt_payload
 from app.infra.migrate import MigrationError
+from app.infra.secrets import SecretStore, get_backup_passphrase
 from app.services.backup import (
     BackupError,
+    cleanup_verify_temp,
     create_backup,
     decrypt_payload,
     fingerprint,
@@ -103,3 +110,59 @@ def test_pre_migration_backup_required_when_disk_missing(conn, settings, clock):
 def test_pre_migration_backup_skipped_for_new_base(conn, settings, clock):
     pre_migration_backup(conn, settings, clock, 0, [1, 2])
     assert conn.execute("SELECT count(*) FROM backup_log").fetchone()[0] == 0
+
+
+def test_verify_archive_removes_temp_directory(conn, settings_with_disk, journal, clock):
+    """MES-D142: каталог распаковки удаляется сразу после успешной проверки."""
+    _seed(conn, clock)
+    created = create_backup(conn, settings_with_disk, journal, clock)
+    dest = settings_with_disk.data_dir / "verify" / "20261122-090000"
+    result = verify_archive(
+        conn, settings_with_disk, journal, clock, Path(str(created["path"])), dest
+    )
+    assert result["result"] == "ok"
+    assert result["temp_removed"] is True
+    assert not dest.exists()
+    assert not (settings_with_disk.data_dir / "verify").exists()
+
+
+def test_verify_archive_removes_temp_directory_on_error(conn, settings_with_disk, journal, clock):
+    """MES-D142: каталог удаляется и при ошибке проверки."""
+    passphrase = get_backup_passphrase(SecretStore(settings_with_disk.secrets_path))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("manifest.json", "{}")
+    broken = settings_with_disk.backup_dir / "mes-manual-broken.mesbk"
+    broken.write_bytes(encrypt_payload(buffer.getvalue(), passphrase))
+    dest = settings_with_disk.data_dir / "verify" / "20261122-090001"
+    with pytest.raises(BackupError):
+        verify_archive(conn, settings_with_disk, journal, clock, broken, dest)
+    assert not dest.exists()
+
+
+def test_verify_archive_does_not_delete_foreign_directory(conn, settings_with_disk, journal, clock):
+    """Удаляется только каталог внутри data/verify, чужие пути не затрагиваются."""
+    _seed(conn, clock)
+    created = create_backup(conn, settings_with_disk, journal, clock)
+    dest = settings_with_disk.data_dir / "restore-temp"
+    result = verify_archive(
+        conn, settings_with_disk, journal, clock, Path(str(created["path"])), dest
+    )
+    assert result["result"] == "ok"
+    assert result["temp_removed"] is False
+    assert dest.exists()
+
+
+def test_cleanup_verify_temp_removes_leftovers(conn, settings_with_disk, journal):
+    """MES-D142: остатки прерванной проверки удаляются при следующем запуске."""
+    leftover = settings_with_disk.data_dir / "verify" / "20261122-090000" / "db"
+    leftover.mkdir(parents=True)
+    (leftover / "mes.sqlite3").write_bytes(b"x")
+    removed = cleanup_verify_temp(settings_with_disk, journal)
+    assert removed == 1
+    assert not (settings_with_disk.data_dir / "verify" / "20261122-090000").exists()
+    assert not (settings_with_disk.data_dir / "verify").exists()
+    logged = conn.execute(
+        "SELECT count(*) FROM tech_log WHERE code = 'backup.verify_cleanup'"
+    ).fetchone()[0]
+    assert logged == 1

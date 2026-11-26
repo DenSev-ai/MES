@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import shutil
 import sqlite3
 import tempfile
 import zipfile
@@ -28,6 +29,7 @@ from .business import get_setting, set_setting
 
 KEEP_DAILY = 14
 MAX_AGE_DAYS = 30
+VERIFY_DIR = "verify"
 
 # Таблицы, изменения которых учитываются при принятии решения о копии.
 TRACKED_TABLES: tuple[tuple[str, str | None], ...] = (
@@ -186,6 +188,55 @@ def create_backup(
     return {"kind": kind, "path": str(target_path), "size": size, "rotated": removed}
 
 
+def verify_dir(settings: Settings) -> Path:
+    """Каталог временной распаковки при проверке восстановления (MES-D142)."""
+    return settings.data_dir / VERIFY_DIR
+
+
+def _remove_verify_dir(settings: Settings, dest_dir: Path) -> bool:
+    """Удаляет временный каталог проверки; вне `data/verify` ничего не трогает."""
+    root = verify_dir(settings).resolve()
+    target = Path(dest_dir).resolve()
+    if target == root or not target.is_relative_to(root):
+        return False
+    shutil.rmtree(target, ignore_errors=True)
+    if target.exists():
+        return False
+    try:
+        root.rmdir()  # пустой data/verify после проверки тоже не нужен
+    except OSError:
+        pass
+    return True
+
+
+def cleanup_verify_temp(settings: Settings, journal: Journal | None = None) -> int:
+    """Удаляет остатки проверок восстановления, прерванных в прошлый раз (MES-D142)."""
+    root = verify_dir(settings)
+    if not root.is_dir():
+        return 0
+    removed = 0
+    for child in sorted(root.iterdir()):
+        try:
+            if child.is_dir():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+            removed += 1
+        except OSError:
+            continue
+    if removed and journal is not None:
+        journal.tech(
+            "info", "MOD-BACKUP", "backup.verify_cleanup",
+            "Удалены временные каталоги проверки восстановления", {"removed": removed},
+        )
+    if removed:
+        try:
+            root.rmdir()
+        except OSError:
+            pass
+    return removed
+
+
 def verify_archive(
     conn: sqlite3.Connection,
     settings: Settings,
@@ -194,24 +245,34 @@ def verify_archive(
     archive_path: Path,
     dest_dir: Path,
 ) -> dict[str, object]:
-    """Распаковывает копию, проверяет целостность и сверяет количество записей."""
+    """Распаковывает копию, проверяет целостность и удаляет временный каталог (MES-D142).
+
+    Каталог распаковки удаляется и при успешной проверке, и при ошибке;
+    остатки после прерванного запуска удаляет `cleanup_verify_temp` при старте.
+    """
     passphrase = get_backup_passphrase(SecretStore(settings.secrets_path))
-    payload = decrypt_payload(Path(archive_path).read_bytes(), passphrase)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        archive.extractall(dest_dir)
-    restored_path = dest_dir / "db" / settings.db_filename
-    if not restored_path.exists():
-        raise BackupError("В архиве отсутствует база данных")
-    restored = sqlite3.connect(str(restored_path))
     try:
-        integrity = restored.execute("PRAGMA integrity_check").fetchone()[0]
-        counts = {table: restored.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-                  for table in ("owner", "business", "study_group", "inquiry", "consent")}
+        payload = decrypt_payload(Path(archive_path).read_bytes(), passphrase)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            archive.extractall(dest_dir)
+        restored_path = dest_dir / "db" / settings.db_filename
+        if not restored_path.exists():
+            raise BackupError("В архиве отсутствует база данных")
+        restored = sqlite3.connect(str(restored_path))
+        try:
+            integrity = restored.execute("PRAGMA integrity_check").fetchone()[0]
+            counts = {table: restored.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                      for table in ("owner", "business", "study_group", "inquiry", "consent")}
+        finally:
+            restored.close()
+        result = "ok" if integrity == "ok" else f"failed: {integrity}"
     finally:
-        restored.close()
-    result = "ok" if integrity == "ok" else f"failed: {integrity}"
-    details = json.dumps({"integrity": integrity, "counts": counts, "dest": str(dest_dir)}, ensure_ascii=False)
+        temp_removed = _remove_verify_dir(settings, dest_dir)
+    details = json.dumps(
+        {"integrity": integrity, "counts": counts, "temp_removed": temp_removed},
+        ensure_ascii=False,
+    )
     with transaction(conn):
         conn.execute(
             "UPDATE backup_log SET verify_result = ?, verify_at = ?"
@@ -221,7 +282,7 @@ def verify_archive(
     journal.tech("info" if result == "ok" else "error", "MOD-BACKUP", "backup.verified",
                  "Проверка восстановления выполнена", {"result": result, "counts": counts})
     journal.audit("backup.verify", entity="backup", entity_id=Path(archive_path).name, result=result)
-    return {"integrity": integrity, "counts": counts, "result": result, "restored": str(restored_path)}
+    return {"integrity": integrity, "counts": counts, "result": result, "temp_removed": temp_removed}
 
 
 def latest_backup(conn: sqlite3.Connection) -> sqlite3.Row | None:

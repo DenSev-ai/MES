@@ -26,3 +26,16 @@ def test_anonymize_replaces_known_names():
 def test_contains_pii_detects_remaining_data():
     assert contains_pii("телефон 89001234567") is True
     assert contains_pii("обычный текст без данных") is False
+
+
+def test_sanitize_keeps_backup_file_name():
+    """Имя файла копии с датой и временем не должно маскироваться (FR-10)."""
+    text = "Создана копия mes-manual-20261126-193314.mesbk"
+    assert sanitize_text(text) == text
+
+
+def test_sanitize_masks_phone_without_separators():
+    cleaned = sanitize_text("Телефон 89001234567, звонить после 18:00")
+    assert "[ТЕЛЕФОН]" in cleaned
+    assert "89001234567" not in cleaned
+    assert "18:00" in cleaned
