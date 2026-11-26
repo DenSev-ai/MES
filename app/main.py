@@ -17,7 +17,7 @@ from .infra.db import connect
 from .infra.logging import Journal
 from .infra.migrate import apply_migrations
 from .scheduler import build_scheduler, catch_up
-from .services.backup import pre_migration_backup
+from .services.backup import cleanup_verify_temp, pre_migration_backup
 from .web.groups import router as groups_router
 from .web.inquiries import router as inquiries_router
 from .web.routes import router
@@ -42,6 +42,7 @@ async def lifespan(app: FastAPI):
         if applied:
             journal.tech("info", "MOD-SETTINGS", "schema.migrated",
                          f"Применены миграции: {', '.join(applied)}")
+        cleanup_verify_temp(settings, journal)
         executed = catch_up(conn, settings, journal, clock)
         if executed:
             journal.tech("info", "MOD-SETTINGS", "job.catch_up",
