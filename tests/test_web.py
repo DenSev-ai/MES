@@ -16,9 +16,11 @@ os.environ["MES_BACKUP_PASSPHRASE"] = "test-passphrase"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.main import app  # noqa: E402
+from app.main import app, settings  # noqa: E402
 
-BASE_URL = "http://127.0.0.1:8765"
+# Адрес берётся из тех же настроек, по которым проверяется Host (MES-D117):
+# прогон не зависит от амбиентного MES_PORT на ПК оператора.
+BASE_URL = f"http://{settings.host}:{settings.port}"
 TOKEN_PATTERN = re.compile(r'name="csrf_token" value="([^"]+)"')
 
 
