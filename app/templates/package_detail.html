@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}MES — пакет согласования №{{ package.id }}{% endblock %}
+{% block content %}
+{% set messages = {
+  "package_created": "Черновик пакета создан.",
+  "package_activated": "Разрешение активировано: действует в указанных пределах.",
+  "package_revoked": "Разрешение отозвано: оставшиеся внешние действия не выполняются.",
+  "paid_approved": "Платное размещение согласовано отдельным решением.",
+  "package_not_found": "Пакет не найден или недоступен для текущего бизнеса."
+} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+{% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+
+<section class="card">
+  <h2>Пакет согласования №{{ package.id }} · {{ package.channel }}</h2>
+  <p class="muted">
+    Состояние: {{ status_label }}
+    {% if state and state.state_reason %} — {{ state.state_reason }}{% endif %}
+    · период: {{ package.period_start }} — {{ package.period_end }}
+  </p>
+  <p>Целевая аудитория: {{ package.audience or "не указана" }}</p>
+  <p>Продвигаемая группа:
+    {% if package.target_group_id %}
+      {{ package.target_direction or "—" }}{% if package.target_age_group %} · {{ package.target_age_group }}{% endif %}
+    {% else %}не указана{% endif %}
+  </p>
+  <p>Платное размещение:
+    {% if package.paid_placement %}
+      да ·
+      {% if package.paid_approved_at %}отдельное согласование есть ({{ package.paid_approved_at[:10] }}){% else %}<span class="warn">отдельного согласования нет — платное действие заблокировано (MES-D080)</span>{% endif %}
+    {% else %}нет{% endif %}
+  </p>
+  <p class="muted">
+    Утверждён: {{ package.approved_at[:16].replace("T", " ") if package.approved_at else "—" }} ·
+    Отозван: {{ package.revoked_at[:16].replace("T", " ") if package.revoked_at else "—" }} ·
+    Дата проверки: {{ today }}
+  </p>
+  <p class="actions">
+    {% if package.status == "draft" %}
+    <form method="post" action="/packages/{{ package.id }}/activate">
+      {{ csrf_field(request) }}
+      <button type="submit">Активировать разрешение</button>
+    </form>
+    {% endif %}
+    {% if package.status in ("draft", "active") %}
+    <form method="post" action="/packages/{{ package.id }}/revoke">
+      {{ csrf_field(request) }}
+      <button type="submit">Отозвать разрешение</button>
+    </form>
+    {% endif %}
+    {% if package.paid_placement and not package.paid_approved_at %}
+    <form method="post" action="/packages/{{ package.id }}/paid-approval">
+      {{ csrf_field(request) }}
+      <button type="submit">Согласовать платное размещение</button>
+    </form>
+    {% endif %}
+    <a href="/packages">Назад к пакетам</a>
+  </p>
+  <p class="muted">Отзыв и окончание срока прекращают действие разрешения; продление возможно только новым пакетом.</p>
+</section>
+
+<section class="card">
+  <h2>Состав материалов</h2>
+  {% if materials %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Материал</th><th>Канал материала</th><th>Статус</th><th></th></tr></thead>
+    <tbody>
+      {% for item in materials %}
+      <tr>
+        <td>{{ item.label }}</td>
+        <td>{{ item.channel or "не указан" }}</td>
+        <td>{{ item.status_label }}</td>
+        <td><a href="/materials/{{ item.id }}">Открыть</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>В пакете нет материалов.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Публикации по этому пакету</h2>
+  {% if publications %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Дата</th><th>Время</th><th>Канал</th><th>Материал</th><th>Примечание</th></tr></thead>
+    <tbody>
+      {% for item in publications %}
+      <tr>
+        <td>{{ item.published_on }}</td>
+        <td>{{ item.published_time or "—" }}</td>
+        <td>{{ item.channel }}</td>
+        <td><a href="/materials/{{ item.material_id }}">{{ item.title or ("Материал №" ~ item.material_id) }}</a></td>
+        <td>{{ item.note or "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">Записей о публикации нет: факт публикации по этому пакету не подтверждён (MES-D134).</p>
+  {% endif %}
+</section>
+{% endblock %}

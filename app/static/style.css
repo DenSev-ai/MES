@@ -99,6 +99,17 @@ label.checkbox input { width: auto; margin: 0; }
 .weekday-row input[type="time"] { width: 140px; margin-bottom: 0; }
 .actions a { margin-right: 12px; }
 
+.pre-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: #f8f9fb;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+
 .footer {
   padding: 12px 24px;
   color: var(--muted);

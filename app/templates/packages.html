@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}MES — пакеты согласования{% endblock %}
+{% block content %}
+{% set messages = {
+  "package_not_found": "Пакет не найден или недоступен для текущего бизнеса.",
+  "business_required": "Сначала создайте или выберите бизнес."
+} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+
+{% if not active %}
+<section class="card">
+  <h2>Пакеты согласования</h2>
+  <p>Активный бизнес не выбран. Создайте или выберите бизнес на <a href="/">главной странице</a>.</p>
+</section>
+{% else %}
+<section class="card">
+  <h2>{{ active["name"] }} · пакеты согласования</h2>
+  <p class="muted">Пакет действует только в указанных пределах: один канал, состав материалов, период. Автоматическое продление не выполняется; после срока или отзыва оставшиеся внешние действия не выполняются (MES-D046, MES-D047).</p>
+  <p class="actions">
+    <a href="/packages/new">Новый пакет</a>
+    <a href="/materials">Материалы</a>
+  </p>
+</section>
+
+<section class="card">
+  <h2>Пакеты</h2>
+  {% if packages %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>№</th><th>Канал</th><th>Период</th><th>Материалов</th><th>Состояние</th><th>Платное размещение</th><th></th></tr></thead>
+    <tbody>
+      {% for item in packages %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.channel }}</td>
+        <td>{{ item.period_start }} — {{ item.period_end }}</td>
+        <td>{{ item.materials_count }}</td>
+        <td>
+          {{ status_labels.get(item.effective, item.effective) }}
+          {% if item.state_reason %}<div class="muted">{{ item.state_reason }}</div>{% endif %}
+        </td>
+        <td>
+          {% if item.paid_placement %}
+            да
+            {% if item.paid_approved_at %}<div class="muted">согласовано</div>{% else %}<div class="warn">без отдельного согласования</div>{% endif %}
+          {% else %}нет{% endif %}
+        </td>
+        <td><a href="/packages/{{ item.id }}">Открыть</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Пакетов ещё нет. <a href="/packages/new">Оформите первый пакет</a>.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

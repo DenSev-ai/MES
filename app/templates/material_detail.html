@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}MES — {{ label }}{% endblock %}
+{% block content %}
+{% set messages = {
+  "material_created": "Черновик создан без подтверждения.",
+  "material_updated": "Материал сохранён.",
+  "material_updated_draft": "Материал сохранён и возвращён в черновик: прежнее утверждение относилось к другой редакции.",
+  "material_unchanged": "Изменений нет — повторная запись не выполнялась.",
+  "material_approved": "Материал утверждён.",
+  "material_archived": "Материал перенесён в архив.",
+  "publication_recorded": "Публикация отмечена: канал и дата записаны.",
+  "material_not_found": "Материал не найден или недоступен для текущего бизнеса."
+} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+{% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+
+<section class="card">
+  <h2>{{ label }}</h2>
+  <p class="muted">
+    {{ kind_label }} · статус: {{ status_label }} · канал: {{ material.channel or "не указан" }} ·
+    ИИ: {% if material.ai_generated %}да{% if material.ai_model %} ({{ material.ai_model }}){% endif %}{% else %}нет{% endif %}
+  </p>
+  <div class="pre-text">{{ material.content }}</div>
+  <p class="actions">
+    <a href="/materials/{{ material.id }}/edit">Изменить</a>
+    {% if material.status == "draft" %}
+    <form method="post" action="/materials/{{ material.id }}/approve">
+      {{ csrf_field(request) }}
+      <button type="submit">Утвердить материал</button>
+    </form>
+    {% endif %}
+    {% if material.status != "archived" %}
+    <form method="post" action="/materials/{{ material.id }}/archive">
+      {{ csrf_field(request) }}
+      <button type="submit">В архив</button>
+    </form>
+    {% endif %}
+    <a href="/materials">Назад к материалам</a>
+  </p>
+</section>
+
+<section class="card">
+  <h2>Ограничения формулировок (MES-D137)</h2>
+  <p class="muted">Перед утверждением сверьте текст с перечнем. Окончательное решение остаётся за оператором (MES-D034).</p>
+  <ol>
+    {% for rule, examples in restrictions %}
+    <li>{{ rule }}<div class="muted">Например: {{ examples|join(", ") }}</div></li>
+    {% endfor %}
+  </ol>
+  {% if hits %}
+  <div class="banner error" role="alert">
+    Найдены формулировки, требующие проверки:
+    {% for hit in hits %}{{ hit.rule }} — «{{ hit.found|join("», «") }}»{% if not loop.last %}; {% endif %}{% endfor %}.
+  </div>
+  {% else %}
+  <p class="muted">Совпадений с перечнем нет. Проверка справочная и не заменяет решение оператора.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Передача во внешний канал</h2>
+  {% if not material.channel %}
+  <p class="warn">Канал не указан: проверить действующий пакет невозможно.</p>
+  {% elif transfer and transfer.allowed %}
+  <p>Передача разрешена: действующий пакет №{{ transfer.package_id }} по каналу «{{ transfer.package_channel }}».</p>
+  {% elif transfer %}
+  <p class="warn">{{ transfer.reason }}</p>
+  <p class="muted">Материал без согласованного пакета во внешний канал не передаётся (FR-05). Пакет оформляется на <a href="/packages/new">отдельной странице</a>.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Пакеты, в которые входит материал</h2>
+  {% if packages %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>№</th><th>Канал</th><th>Период</th><th>Состояние</th><th>Платное</th><th></th></tr></thead>
+    <tbody>
+      {% for item in packages %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.channel }}</td>
+        <td>{{ item.period_start }} — {{ item.period_end }}</td>
+        <td>{{ package_statuses.get(item.effective, item.effective) }}{% if item.state_reason %}<div class="muted">{{ item.state_reason }}</div>{% endif %}</td>
+        <td>{% if item.paid_placement %}да{% if item.paid_approved_at %} (согласовано {{ item.paid_approved_at[:10] }}){% else %} (не согласовано){% endif %}{% else %}нет{% endif %}</td>
+        <td><a href="/packages/{{ item.id }}">Открыть</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Материал пока не входит ни в один пакет.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Отметить ручную публикацию</h2>
+  <p class="muted">Канал и дата обязательны. Запись фиксирует выполненное вручную действие и не заменяет пакет (MES-D134).</p>
+  <form method="post" action="/materials/{{ material.id }}/publications">
+    {{ csrf_field(request) }}
+    <label>Канал <input name="channel" maxlength="120" value="{{ values.channel or material.channel or '' }}" required></label>
+    <label>Дата публикации <input type="date" name="published_on" value="{{ values.published_on or today }}" required></label>
+    <label>Время (необязательно) <input type="time" name="published_time" value="{{ values.published_time }}"></label>
+    <label>Примечание <input name="note" maxlength="200" value="{{ values.note }}"></label>
+    <button type="submit">Отметить публикацию</button>
+  </form>
+  {% if publications %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Дата</th><th>Время</th><th>Канал</th><th>Пакет</th><th>Примечание</th></tr></thead>
+    <tbody>
+      {% for item in publications %}
+      <tr>
+        <td>{{ item.published_on }}</td>
+        <td>{{ item.published_time or "—" }}</td>
+        <td>{{ item.channel }}</td>
+        <td>{% if item.package_id %}<a href="/packages/{{ item.package_id }}">№{{ item.package_id }}</a>{% else %}—{% endif %}</td>
+        <td>{{ item.note or "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">Записей о публикации нет: факт публикации считается неподтверждённым.</p>
+  {% endif %}
+</section>
+{% endblock %}
