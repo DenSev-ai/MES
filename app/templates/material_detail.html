@@ -23,6 +23,7 @@
   <div class="pre-text">{{ material.content }}</div>
   <p class="actions">
     <a href="/materials/{{ material.id }}/edit">Изменить</a>
+    <a href="/materials/{{ material.id }}/generate">Сгенерировать текст через ИИ</a>
     {% if material.status == "draft" %}
     <form method="post" action="/materials/{{ material.id }}/approve">
       {{ csrf_field(request) }}

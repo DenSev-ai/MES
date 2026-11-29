@@ -12,6 +12,9 @@
     <p class="muted">Канал нужен для проверки действующего пакета согласования. Одно размещение — один канал.</p>
     <label>Текст материала <textarea name="content" rows="12" required>{{ values.content }}</textarea></label>
     <p class="muted">Черновик создаётся без подтверждения (FR-05). Правка утверждённого или использованного материала возвращает его в черновик.</p>
+    <label class="checkbox"><input type="checkbox" name="ai_generated" value="1"{% if values.ai_generated %} checked{% endif %}> Создано с применением ИИ</label>
+    <label>Модель ИИ <input name="ai_model" maxlength="120" value="{{ values.ai_model }}" placeholder="например, deepseek/deepseek-v4.1-flash-1017"></label>
+    <p class="muted">Признак и версия модели показываются в карточке материала (MES-D081).</p>
     <button type="submit">Сохранить</button>
     <a href="/materials">Назад к материалам</a>
   </form>

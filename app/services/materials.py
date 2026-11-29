@@ -123,6 +123,8 @@ def update_material(
     content: str | None,
     channel: str | None,
     now_iso: str,
+    ai_generated: bool = False,
+    ai_model: str | None = None,
 ) -> tuple[bool, bool]:
     """Обновляет материал; возвращает (изменено, возврат в черновик).
 
@@ -130,18 +132,19 @@ def update_material(
     в «Черновик»: утверждение относилось к прежней редакции текста.
     """
     clean_title, clean_content, clean_channel = _material_fields(title, content, channel)
+    clean_model = _clean(ai_model)
     with transaction(conn):
         current = get_material(conn, business_id, material_id)
-        if (current["title"], current["content"], current["channel"]) == (
-            clean_title,
-            clean_content,
-            clean_channel,
-        ):
+        if (
+            current["title"], current["content"], current["channel"],
+            int(current["ai_generated"]), current["ai_model"],
+        ) == (clean_title, clean_content, clean_channel, 1 if ai_generated else 0, clean_model):
             return False, False
         status = str(current["status"])
         reset = status in ("approved", "used")
         conn.execute(
-            "UPDATE material SET title = ?, content = ?, channel = ?, status = ?, updated_at = ?"
+            "UPDATE material SET title = ?, content = ?, channel = ?, status = ?, updated_at = ?,"
+            " ai_generated = ?, ai_model = ?"
             " WHERE id = ? AND business_id = ?",
             (
                 clean_title,
@@ -149,6 +152,8 @@ def update_material(
                 clean_channel,
                 "draft" if reset else status,
                 now_iso,
+                1 if ai_generated else 0,
+                clean_model,
                 material_id,
                 business_id,
             ),

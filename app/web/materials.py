@@ -66,11 +66,13 @@ def get_clock() -> Clock:
 
 def _material_values(material: sqlite3.Row | None = None) -> dict[str, Any]:
     if material is None:
-        return {"title": "", "channel": "", "content": ""}
+        return {"title": "", "channel": "", "content": "", "ai_generated": False, "ai_model": ""}
     return {
         "title": material["title"] or "",
         "channel": material["channel"] or "",
         "content": material["content"] or "",
+        "ai_generated": bool(material["ai_generated"]),
+        "ai_model": material["ai_model"] or "",
     }
 
 
@@ -151,6 +153,8 @@ async def create_material_route(
     business_id = int(active["id"])
     data = await parse_form(request)
     values = {key: data.get(key, "") for key in ("title", "channel", "content")}
+    values["ai_generated"] = data.get("ai_generated") == "1"
+    values["ai_model"] = data.get("ai_model", "")
     try:
         material_id = create_material(
             conn,
@@ -159,6 +163,8 @@ async def create_material_route(
             content=values["content"],
             channel=values["channel"],
             now_iso=current_clock.now_iso(),
+            ai_generated=values["ai_generated"],
+            ai_model=values["ai_model"],
         )
     except MaterialError as exc:
         return _material_form(request, active, values=values, error=str(exc), status_code=400)
@@ -267,6 +273,8 @@ async def update_material_route(
     business_id = int(active["id"])
     data = await parse_form(request)
     values = {key: data.get(key, "") for key in ("title", "channel", "content")}
+    values["ai_generated"] = data.get("ai_generated") == "1"
+    values["ai_model"] = data.get("ai_model", "")
     try:
         material = get_material(conn, business_id, material_id)
     except PermissionError:
@@ -280,6 +288,8 @@ async def update_material_route(
             content=values["content"],
             channel=values["channel"],
             now_iso=current_clock.now_iso(),
+            ai_generated=values["ai_generated"],
+            ai_model=values["ai_model"],
         )
     except MaterialError as exc:
         return _material_form(
