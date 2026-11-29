@@ -284,6 +284,11 @@ def test_legal_consequences_and_references_are_shown_for_each_purpose(
                   "300 000–1 000 000 ₽", "100 000–300 000 ₽"):
         assert money in html
 
+    # Решение пользователя: должностные лица в интерфейсе не упоминаются (MES-D199).
+    for removed in ("должностным лицам", "должностных лиц", "50 000–100 000 ₽",
+                    "4 000–20 000 ₽", "20 000–100 000 ₽"):
+        assert removed not in html
+
     for link in (
         "cons_doc_LAW_5142",
         "cons_doc_LAW_58968",
