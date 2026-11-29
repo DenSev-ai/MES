@@ -33,14 +33,17 @@
   }
 
   function attach(field, hint, mark) {
-    function handler(event) {
+    function show(event) {
       event.preventDefault();
       event.stopPropagation();
       showPopup(hint, event.clientX, event.clientY);
     }
-    field.addEventListener("contextmenu", handler);
+    field.addEventListener("contextmenu", show);
     if (mark) {
-      mark.addEventListener("contextmenu", handler);
+      // Левый клик по знаку «?» тоже показывает пояснение и не передаёт
+      // клик подписи, чтобы браузер не открывал автозаполнение поля.
+      mark.addEventListener("click", show);
+      mark.addEventListener("contextmenu", show);
     }
   }
 
@@ -54,12 +57,16 @@
       }
       counter += 1;
       var label = field.closest("label");
-      var holder = label || field;
+      var holder = label || field.parentNode;
 
       var number = document.createElement("span");
       number.className = "field-number";
       number.textContent = counter + ".";
-      holder.insertBefore(number, holder.firstChild);
+      if (label) {
+        holder.insertBefore(number, holder.firstChild);
+      } else {
+        holder.insertBefore(number, field);
+      }
 
       var mark = document.createElement("span");
       mark.className = "field-help-mark";
@@ -68,7 +75,7 @@
       mark.setAttribute("tabindex", "0");
       mark.setAttribute("aria-label", "Пояснение к полю");
       if (label) {
-        label.appendChild(mark);
+        label.insertBefore(mark, field);
       } else {
         field.insertAdjacentElement("afterend", mark);
       }

@@ -124,6 +124,7 @@ label.checkbox input { width: auto; margin: 0; }
   padding: 0 4px;
   cursor: help;
   user-select: none;
+  display: inline-block;
 }
 
 .field-help-popup {
