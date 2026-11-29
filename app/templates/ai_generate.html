@@ -16,11 +16,11 @@
 <section class="card narrow">
   <h2>Задание для ИИ</h2>
   <p class="muted">Передаётся только текст задания. Телефоны, email и номера карт заменяются токенами до отправки (MES-D133); текст запроса и ответ не сохраняются (MES-D194).</p>
-  <form method="post" action="/materials/{{ material.id }}/generate">
+  <form method="post" action="{{ action }}">
     {{ csrf_field(request) }}
     <label>Что подготовить <textarea name="task" rows="8" required placeholder="Например: подготовь текст для страницы клуба о наборе в группу, без гарантий результата">{{ task }}</textarea></label>
     <button type="submit"{% if not has_key %} disabled{% endif %}>Сгенерировать текст</button>
-    <a href="/materials/{{ material.id }}">Назад к материалу</a>
+    {% if material %}<a href="/materials/{{ material.id }}">Назад к материалу</a>{% else %}<a href="/materials">Назад к материалам</a>{% endif %}
   </form>
   {% if not has_key %}
   <p class="warn">Ключ OpenRouter не задан. Впишите `OPENROUTER_API_KEY` в `.env` рядом с проектом и перезапустите MES: ключ импортируется в защищённое хранилище, после чего `.env` можно удалить (MES-D102).</p>
@@ -40,12 +40,12 @@
   <p class="muted">Фрагмент показан только в этом сообщении, не сохраняется в истории, журналах и базе и исчезнет после обновления страницы (MES-D186, MES-D187).</p>
   {% endif %}
   <p>Последствия передачи: текст задания уйдёт во внешний ИИ-сервис. Если в нём есть персональные данные, передача нарушает ограничения обработки (MES-D181, MES-D190).</p>
-  <form method="post" action="/materials/{{ material.id }}/generate">
+  <form method="post" action="{{ action }}">
     {{ csrf_field(request) }}
     <label>Исправьте задание <textarea name="task" rows="6">{{ task }}</textarea></label>
     <button type="submit">Проверить снова</button>
   </form>
-  <form method="post" action="/materials/{{ material.id }}/generate">
+  <form method="post" action="{{ action }}">
     {{ csrf_field(request) }}
     <input type="hidden" name="task" value="{{ task }}">
     <input type="hidden" name="confirm" value="1">
@@ -60,13 +60,13 @@
 <section class="card narrow">
   <h2>Генерация не выполнена</h2>
   <p class="warn">{{ error }}</p>
-  <form method="post" action="/materials/{{ material.id }}/generate">
+  <form method="post" action="{{ action }}">
     {{ csrf_field(request) }}
     <label>Задание <textarea name="task" rows="6">{{ task }}</textarea></label>
     <button type="submit">Повторить вручную</button>
   </form>
   <p class="muted">При ответе 403 автоматические повторы не выполняются (MES-D132).</p>
-  <a href="/materials/{{ material.id }}">Назад к материалу</a>
+  {% if material %}<a href="/materials/{{ material.id }}">Назад к материалу</a>{% else %}<a href="/materials">Назад к материалам</a>{% endif %}
 </section>
 {% endif %}
 
@@ -81,8 +81,8 @@
   <p class="muted">Текст запроса и ответ не сохранены (MES-D194). Скопируйте текст в новый материал и отметьте там признак «создано с применением ИИ» и модель.</p>
   <p class="actions">
     <a href="/materials/new">Создать материал с этим текстом</a>
-    <a href="/materials/{{ material.id }}">К материалу</a>
-    <a href="/materials/{{ material.id }}/generate">Новое задание</a>
+    {% if material %}<a href="/materials/{{ material.id }}">К материалу</a>{% else %}<a href="/materials">К материалам</a>{% endif %}
+    <a href="{{ action }}">Новое задание</a>
   </p>
   {% if budget.warning %}<p class="warn">{{ budget.reason }}</p>{% endif %}
 </section>

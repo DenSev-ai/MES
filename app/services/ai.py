@@ -25,6 +25,7 @@ from ..domain.ai import (
 )
 from ..infra.db import fetch_one, transaction
 from ..infra.secrets import SecretStore
+from pathlib import Path
 
 KEY_NAME = "openrouter_api_key"
 
@@ -75,15 +76,6 @@ class GenerationResult:
 
 def api_key(store: SecretStore) -> str | None:
     return store.get(KEY_NAME) or None
-
-
-def import_key_from_env(store: SecretStore) -> bool:
-    """Разовый импорт ключа из .env в DPAPI-хранилище; повторно не выполняется."""
-    value = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
-    if not value or store.get(KEY_NAME):
-        return False
-    store.set(KEY_NAME, value)
-    return True
 
 
 def month_of(now_iso: str) -> str:
@@ -155,9 +147,40 @@ def _add_spend(
     )
 
 
-def ensure_key_import(settings: Settings) -> bool:
-    """Разовый импорт ключа из окружения в DPAPI-хранилище при старте."""
-    return import_key_from_env(SecretStore(settings.secrets_path))
+def _dotenv_value(path, name: str) -> str | None:
+    """Значение из простого `.env` (KEY=VALUE, комментарии через #)."""
+    try:
+        content = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for raw in content.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        if key.strip() == name:
+            cleaned = value.strip().strip('"').strip("'")
+            return cleaned or None
+    return None
+
+
+def ensure_key_import(settings: Settings, env_path=None) -> bool:
+    """Импорт ключа из окружения или `.env` в DPAPI-хранилище (MES-D102, MES-D200).
+
+    Импорт выполняется один раз: если ключ уже есть в `secrets.bin`, файл
+    окружения не читается и не перезаписывает сохранённое значение.
+    """
+    store = SecretStore(settings.secrets_path)
+    if store.get(KEY_NAME):
+        return False
+    value = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    if not value:
+        candidate = Path(env_path) if env_path is not None else settings.base_dir / ".env"
+        value = _dotenv_value(candidate, "OPENROUTER_API_KEY") or ""
+    if not value:
+        return False
+    store.set(KEY_NAME, value)
+    return True
 
 
 def _prompt_template(settings: Settings) -> str | None:

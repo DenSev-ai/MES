@@ -75,6 +75,8 @@ app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="stat
 app.include_router(router)
 app.include_router(groups_router)
 app.include_router(inquiries_router)
+# Порядок важен: /materials/generate должен обрабатываться маршрутом ИИ,
+# а не попадать в /materials/{material_id}.
+app.include_router(ai_router)
 app.include_router(materials_router)
 app.include_router(consent_router)
-app.include_router(ai_router)

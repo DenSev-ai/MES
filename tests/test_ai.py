@@ -161,11 +161,23 @@ def test_scan_and_budget_rules():
     assert not stop.allowed and "исчерпан" in stop.reason
 
 
-def test_key_is_imported_from_env_once(settings, monkeypatch):
+def test_key_is_imported_from_env_once(settings, monkeypatch, tmp_path):
     monkeypatch.setenv("OPENROUTER_API_KEY", "env-key-value")
     assert ai_service.ensure_key_import(settings) is True
     assert SecretStore(settings.secrets_path).get("openrouter_api_key") == "env-key-value"
     assert ai_service.ensure_key_import(settings) is False
+
+
+def test_key_is_imported_from_dotenv_file(settings, monkeypatch, tmp_path):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# комментарий\nOPENROUTER_API_KEY=dotenv-key\nMES_AI_MODEL=test/model\n",
+        encoding="utf-8",
+    )
+    assert ai_service.ensure_key_import(settings, env_path=env_file) is True
+    assert SecretStore(settings.secrets_path).get("openrouter_api_key") == "dotenv-key"
+    assert ai_service.ensure_key_import(settings, env_path=env_file) is False
 
 
 def test_t_fr05_07_and_nfr03_01_prompt_has_restrictions_and_anonymized_text(
@@ -281,6 +293,28 @@ def test_month_limit_blocks_call(client, conn, clock, business_id, material_id, 
 
     warning = client.get(f"/materials/{material_id}/generate")
     assert warning.status_code == 200
+
+
+def test_standalone_generation_without_material(
+    client, conn, clock, business_id, monkeypatch
+):
+    """Генерация доступна без привязки к материалу: результат не сохраняется."""
+    calls: list[dict] = []
+    monkeypatch.setattr(ai_service, "generate", fake_answer(calls))
+
+    form = client.get("/materials/generate")
+    assert form.status_code == 200
+
+    page = client.post(
+        "/materials/generate", data={"task": "Подготовь текст о наборе в группу"},
+        follow_redirects=False,
+    )
+    assert page.status_code == 200
+    assert "Готовый текст для публикации." in page.text
+    assert len(calls) == 1
+    row = conn.execute("SELECT purpose, result_status FROM ai_operation ORDER BY id DESC").fetchone()
+    assert row["purpose"] == "material"
+    assert row["result_status"] == "ok"
 
 
 def test_provider_403_is_recorded_without_retry(
