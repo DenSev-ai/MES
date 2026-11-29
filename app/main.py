@@ -18,6 +18,7 @@ from .infra.logging import Journal
 from .infra.migrate import apply_migrations
 from .scheduler import build_scheduler, catch_up
 from .services.backup import cleanup_verify_temp, pre_migration_backup
+from .web.consent import router as consent_router
 from .web.groups import router as groups_router
 from .web.inquiries import router as inquiries_router
 from .web.materials import router as materials_router
@@ -67,3 +68,4 @@ app.include_router(router)
 app.include_router(groups_router)
 app.include_router(inquiries_router)
 app.include_router(materials_router)
+app.include_router(consent_router)

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.domain.materials import package_state, restriction_hits
 from app.services.business import create_business, create_owner
+from app.services.consent import set_mark
 from app.services.materials import (
     check_transfer,
     get_material,
@@ -45,7 +46,14 @@ PUBLICATION = {
 @pytest.fixture
 def business_id(conn, clock):
     owner = create_owner(conn, "Маркетинговый профиль", None, clock.now_iso())
-    return create_business(conn, owner, "Маркетинговый бизнес", "Тестовый город", clock.now_iso())
+    business = create_business(conn, owner, "Маркетинговый бизнес", "Тестовый город", clock.now_iso())
+    # Рекламное согласие отмечено: сценарии 4.1 проверяют механику пакета,
+    # а гейт согласия проверяется отдельно в tests/test_consent.py (FR-08).
+    set_mark(
+        conn, business, "ads", present=True, marked_by="test", note=None,
+        now_iso=clock.now_iso(),
+    )
+    return business
 
 
 @pytest.fixture

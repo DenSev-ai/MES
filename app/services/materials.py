@@ -19,7 +19,9 @@ from ..domain.materials import (
     parse_time,
     transfer_block_reason,
 )
+from ..domain.consent import block_reason
 from ..infra.db import fetch_all, fetch_one, transaction
+from .consent import ads_check
 
 MATERIAL_STATUSES_FOR_PACKAGE = ("approved", "used")
 
@@ -492,6 +494,9 @@ def record_publication(
         raise MaterialError(str(exc)) from exc
     with transaction(conn):
         get_material(conn, business_id, material_id)
+        ads = ads_check(conn, business_id)
+        if not ads.allowed:
+            raise MaterialError(block_reason("ads", ads, "Публикация"))
         check = check_transfer(
             conn, business_id, material_id, channel=clean_channel, today=today
         )

@@ -38,6 +38,7 @@ SESSION_COOKIE = "mes_session"
 SESSION_MAX_AGE = 12 * 3600
 CSRF_TTL_SECONDS = 12 * 3600
 MAX_FORM_BYTES = 512 * 1024
+MAX_UPLOAD_BYTES = 6 * 1024 * 1024
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 MODULE = "MOD-SECURITY"
 
@@ -121,8 +122,47 @@ def _cookie_value(header: str, name: str) -> str | None:
     return None
 
 
-def _form_token(body: bytes) -> str:
-    """Токен из тела формы; при нечитаемом теле токена нет."""
+def _is_multipart(content_type: str) -> bool:
+    return (content_type or "").split(";", 1)[0].strip().lower() == "multipart/form-data"
+
+
+def _boundary(content_type: str) -> str:
+    for part in (content_type or "").split(";")[1:]:
+        key, _, value = part.strip().partition("=")
+        if key.strip().lower() == "boundary":
+            return value.strip().strip('"')
+    return ""
+
+
+def _multipart_token(body: bytes, boundary: str) -> str:
+    """Токен из многочастной формы (MES-D196).
+
+    Ищется только служебная часть с именем токена: содержимое файлов не
+    разбирается и не декодируется, маршрут получает исходное тело.
+    """
+    if not boundary:
+        return ""
+    marker = f'name="{CSRF_FIELD}"'.encode("utf-8")
+    index = body.find(marker)
+    if index < 0:
+        return ""
+    start = body.find(b"\r\n\r\n", index)
+    if start < 0:
+        return ""
+    start += 4
+    end = body.find(b"\r\n--" + boundary.encode("ascii", "ignore"), start)
+    if end < 0:
+        return ""
+    try:
+        return body[start:end].decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return ""
+
+
+def _form_token(body: bytes, content_type: str = "") -> str:
+    """Токен из тела формы (urlencoded или multipart); при нечитаемом теле — пусто."""
+    if _is_multipart(content_type):
+        return _multipart_token(body, _boundary(content_type))
     try:
         parsed = parse_qs(body.decode("utf-8"), keep_blank_values=True)
     except UnicodeDecodeError:
@@ -131,7 +171,7 @@ def _form_token(body: bytes) -> str:
     return values[0].strip() if values else ""
 
 
-async def _read_body(receive: Receive) -> tuple[bytes, bool]:
+async def _read_body(receive: Receive, limit: int = MAX_FORM_BYTES) -> tuple[bytes, bool]:
     """Читает тело формы; второй признак — превышен допустимый размер."""
     chunks: list[bytes] = []
     total = 0
@@ -141,7 +181,7 @@ async def _read_body(receive: Receive) -> tuple[bytes, bool]:
             break
         chunk = message.get("body", b"")
         total += len(chunk)
-        if total > MAX_FORM_BYTES:
+        if total > limit:
             return b"", True
         chunks.append(chunk)
         if not message.get("more_body"):
@@ -159,8 +199,6 @@ def _replay_receive(body: bytes, receive: Receive) -> Receive:
             replayed = True
             return {"type": "http.request", "body": body, "more_body": False}
         return await receive()
-
-    return replay
 
     return replay
 
@@ -216,11 +254,15 @@ class SecurityMiddleware:
 
         downstream_receive = receive
         if method in UNSAFE_METHODS:
-            body, too_large = await _read_body(receive)
+            content_type = headers.get("content-type", "")
+            limit = MAX_UPLOAD_BYTES if _is_multipart(content_type) else MAX_FORM_BYTES
+            body, too_large = await _read_body(receive, limit)
             if too_large:
                 await self._reject(scope, receive, send, 413, "security.body_too_large")
                 return
-            if not csrf_token_valid(_form_token(body), session_id, self._secret):
+            if not csrf_token_valid(
+                _form_token(body, content_type), session_id, self._secret
+            ):
                 await self._reject(scope, receive, send, 403, "security.csrf_rejected")
                 return
             downstream_receive = _replay_receive(body, receive)

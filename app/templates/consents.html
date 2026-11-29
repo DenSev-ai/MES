@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}MES — согласия и отметки{% endblock %}
+{% block content %}
+{% set messages = {
+  "mark_saved": "Отметка о наличии документа сохранена.",
+  "mark_revoked": "Отметка об отзыве сохранена.",
+  "mark_confirmed": "Отдельное подтверждение оператора зафиксировано.",
+  "rkn_saved": "Отметка об уведомлении Роскомнадзора обновлена.",
+  "business_required": "Сначала создайте или выберите бизнес."
+} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+{% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+
+{% if not active %}
+<section class="card">
+  <h2>Согласия и отметки</h2>
+  <p>Активный бизнес не выбран. Создайте или выберите бизнес на <a href="/">главной странице</a>.</p>
+</section>
+{% else %}
+<section class="card">
+  <h2>{{ active["name"] }} · согласия и отметки</h2>
+  <p class="muted">Реестр согласий в MES не ведётся: здесь только отметка о наличии внешнего документа, дата и учётная запись ОС (MES-D126, MES-D168). Содержимое документов, версии текстов, сканы и персональные данные не сохраняются. Отзыв оформляется вне MES, в системе фиксируется отметка (MES-D172).</p>
+</section>
+
+<section class="card">
+  <h2>Уведомление Роскомнадзора</h2>
+  <p class="muted">Без подтверждения: {{ rkn_legal.consequence }}</p>
+  <p class="muted">Наказание: {{ rkn_legal.penalty }}</p>
+  <p class="muted">
+    Основание: {{ rkn_legal.norms }}
+    {% for caption, url in rkn_legal.links %}· <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ caption }}</a>{% endfor %}
+  </p>
+  {% if rkn and rkn.confirmed %}
+    <p>Подтверждение подачи есть: {{ rkn.confirmed_at[:16].replace("T", " ") }}{% if rkn.reference %} · номер {{ rkn.reference }}{% endif %}.</p>
+    <form method="post" action="/consents/rkn">
+      {{ csrf_field(request) }}
+      <input type="hidden" name="confirmed" value="0">
+      <button type="submit">Снять подтверждение</button>
+    </form>
+  {% else %}
+    <p class="warn">Подтверждения подачи уведомления нет: загрузка фотографий заблокирована до отметки (MES-D087).</p>
+    <form method="post" action="/consents/rkn">
+      {{ csrf_field(request) }}
+      <label>Номер уведомления (необязательно) <input name="reference" maxlength="60"></label>
+      <label class="checkbox"><input type="checkbox" name="confirmed" value="1" required> Владелец подтвердил подачу уведомления</label>
+      <button type="submit">Сохранить подтверждение</button>
+    </form>
+  {% endif %}
+</section>
+
+{% if ads and not ads.allowed %}
+<section class="card">
+  <h2>Рекламные действия</h2>
+  <p class="warn">{{ ads.reason }}</p>
+  <p class="muted">До отметки или подтверждения запись о публикации блокируется (MES-D176–MES-D179).</p>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Отметки по целям</h2>
+  <div class="table-scroll"><table>
+    <thead><tr><th>Цель</th><th>Состояние</th><th>Дата отметки</th><th>Кто отметил</th><th>Отзыв</th><th>Действия</th></tr></thead>
+    <tbody>
+      {% for item in marks %}
+      <tr>
+        <td>{{ item.title }}</td>
+        <td>
+          {{ item.state.label }}
+          {% if item.state.reason %}<div class="muted">{{ item.state.reason }}</div>{% endif %}
+          {% if item.confirmed_at %}<div class="muted">подтверждено оператором {{ item.confirmed_at[:16].replace("T", " ") }}</div>{% endif %}
+          <div class="muted">Без согласия: {{ item.legal.consequence }}</div>
+          <div class="muted">Наказание: {{ item.legal.penalty }}</div>
+          <div class="muted">
+            Основание: {{ item.legal.norms }}
+            {% for caption, url in item.legal.links %}· <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ caption }}</a>{% endfor %}
+          </div>
+        </td>
+        <td>{{ item.marked_at[:16].replace("T", " ") if item.marked_at else "—" }}</td>
+        <td>{{ item.marked_by or "—" }}</td>
+        <td>{{ item.revoked_at[:16].replace("T", " ") if item.revoked_at else "—" }}</td>
+        <td>
+          <form method="post" action="/consents/{{ item.purpose }}/mark">
+            {{ csrf_field(request) }}
+            <input name="note" maxlength="200" placeholder="Примечание без персональных данных">
+            <button type="submit">Отметить наличие</button>
+          </form>
+          <form method="post" action="/consents/{{ item.purpose }}/revoke">
+            {{ csrf_field(request) }}
+            <button type="submit">Отметить отзыв</button>
+          </form>
+          {% if item.state.needs_confirmation %}
+          <form method="post" action="/consents/{{ item.purpose }}/confirm">
+            {{ csrf_field(request) }}
+            <button type="submit">Подтвердить оператором</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted">Подтверждение оператора после отзыва действует до следующего отзыва (MES-D174) и в технический журнал не записывается (MES-D178).</p>
+  <p class="muted">{{ disclaimer }}</p>
+</section>
+{% endif %}
+{% endblock %}

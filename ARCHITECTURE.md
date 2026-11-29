@@ -272,12 +272,34 @@ CREATE TABLE image_consent (
   id INTEGER PRIMARY KEY,
   business_id INTEGER NOT NULL REFERENCES business(id) ON DELETE CASCADE,
   group_id INTEGER REFERENCES study_group(id) ON DELETE SET NULL,
-  child_ref TEXT,
+  child_ref TEXT,                        -- обезличенный номер, не имя (MES-D197)
   confirmed INTEGER NOT NULL CHECK (confirmed IN (0,1)),
   basis TEXT,
   confirmed_at TEXT,
+  confirmed_by TEXT,                     -- версия 8 (MES-D197): учётная запись ОС
   note TEXT
 );
+
+-- Версия 8 (MES-D197): отметки о наличии внешних документов. Реестр согласий
+-- в MES не ведётся (MES-D126, MES-D162, MES-D168); содержимое, версии текстов,
+-- пути к файлам и персональные данные не хранятся.
+CREATE TABLE consent_mark (
+  id INTEGER PRIMARY KEY,
+  business_id INTEGER NOT NULL REFERENCES business(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL
+    CHECK (purpose IN ('parent_data','child_data','photo','ads','processing_order')),
+  has_document INTEGER NOT NULL DEFAULT 0 CHECK (has_document IN (0,1)),
+  marked_at TEXT,
+  marked_by TEXT,
+  revoked_marked_at TEXT,
+  operator_confirmed_at TEXT,            -- MES-D173–MES-D175: до следующего отзыва
+  note TEXT,
+  updated_at TEXT NOT NULL,
+  UNIQUE (business_id, purpose)
+);
+
+CREATE INDEX idx_consent_mark_business ON consent_mark(business_id, purpose);
+
 
 CREATE TABLE photo (
   id INTEGER PRIMARY KEY,
@@ -568,7 +590,7 @@ JOIN direction d ON d.id = g.direction_id;
 - **Доступ:** до приёмки — оператор; после переноса — один профиль владельца без отдельного входа в MES (MES-D109). Защита обеспечивается учётной записью Windows: пароль, автоблокировка экрана, минимальные права. `audit_log.os_user` фиксирует учётную запись ОС; пароли в MES не хранятся.
 - **Секреты:** файл `data/secrets.bin` шифруется DPAPI текущей учётной записью; в Git, документы, журналы и отчёты секреты не попадают (MES-D102). Ротация — при смене пароля SMTP или токена бота; старые значения удаляются. Исключение — ключ резервных копий: парольную фразу задаёт оператор, ключ восстановления хранится отдельно от ПК и от USB-диска с копиями и не хранится в `secrets.bin` (MES-D118).
 - **Шифрование данных:** резервные копии — архивы AES-256 (MES-D108). Шифрование диска обязательным условием MVP не является: риск работы без шифрования принят пользователем (MES-D124), компенсации — ограничение физического доступа, пароль и автоблокировка учётной записи Windows (MES-D109), копии вне ПК. Шифрование самой БД в MVP не выполняется (A-02 закрыт решением MES-D124).
-- **Ввод и вывод:** валидация всех форм через Pydantic-схемы; параметризованные SQL-запросы (без конкатенации); Jinja2 с автоэкранированием; загрузка файлов — только `image/jpeg` и `image/png`, ограничение размера, хранение в `data/files/` вне каталога статических файлов.
+- **Ввод и вывод:** валидация всех форм через Pydantic-схемы; параметризованные SQL-запросы (без конкатенации); Jinja2 с автоэкранированием; загрузка файлов — только `image/jpeg` и `image/png`, ограничение размера до 5 МБ на файл и 6 МБ на тело запроса (MES-D196), проверка содержимого по сигнатуре, хранение в `data/files/photos/` вне каталога статических файлов, имя файла от браузера не используется как путь. Многочастные формы проходят ту же проверку CSRF: токен передаётся полем формы и проверяется до разбора файла (MES-D196).
 - **Защита локального интерфейса (MES-D117):** токен CSRF на каждый POST с проверкой на сервере; проверка заголовков `Host` и `Origin` (только `127.0.0.1` и фактический порт); запрет встраивания во фреймы (`X-Frame-Options: DENY`, CSP `frame-ancestors 'none'`); заголовки безопасности: CSP без inline-скриптов, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`; страницы с данными не кешируются. Модель доступа по MES-D109 не меняется.
 - **Защита от случайного удаления:** справочники с зависимостями не удаляются; удаление бизнеса и владельца требует подтверждения и записи в `audit_log`; критичные файлы проекта не участвуют в автоочистке.
 - **Инциденты:** факт инцидента фиксируется в техжурнале, владелец уведомляется в порядке `docs/PERSONAL_DATA_PROTECTION.md` (24/72 часа); персональные данные в уведомление не включаются.
