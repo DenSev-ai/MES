@@ -25,7 +25,7 @@ from app.domain.ai import (
 )
 from app.services import ai as ai_service
 from app.services.business import create_business, create_owner
-from app.services.materials import create_material, get_material
+from app.services.materials import approve_material, create_material, get_material
 from app.infra.secrets import SecretStore
 from app.web.ai import get_clock as ai_clock
 from app.web.ai import router as ai_router
@@ -193,7 +193,7 @@ def test_t_fr05_07_and_nfr03_01_prompt_has_restrictions_and_anonymized_text(
     )
     assert page.status_code == 200
     assert "Готовый текст для публикации." in page.text
-    assert "не сохранены" in page.text
+    assert "Ок, вставить в материал" in page.text
 
     assert len(calls) == 1
     prompt = calls[0]["prompt"]
@@ -295,26 +295,68 @@ def test_month_limit_blocks_call(client, conn, clock, business_id, material_id, 
     assert warning.status_code == 200
 
 
-def test_standalone_generation_without_material(
-    client, conn, clock, business_id, monkeypatch
+def test_apply_inserts_approved_answer_into_material(
+    client, conn, clock, business_id, material_id, monkeypatch
 ):
-    """Генерация доступна без привязки к материалу: результат не сохраняется."""
+    """MES-D201: в материал попадает только подтверждённый ответ, задание не хранится."""
     calls: list[dict] = []
     monkeypatch.setattr(ai_service, "generate", fake_answer(calls))
 
-    form = client.get("/materials/generate")
-    assert form.status_code == 200
-
     page = client.post(
-        "/materials/generate", data={"task": "Подготовь текст о наборе в группу"},
-        follow_redirects=False,
+        f"/materials/{material_id}/generate",
+        data={"task": "Подготовь текст о наборе в группу"}, follow_redirects=False,
     )
     assert page.status_code == 200
-    assert "Готовый текст для публикации." in page.text
-    assert len(calls) == 1
-    row = conn.execute("SELECT purpose, result_status FROM ai_operation ORDER BY id DESC").fetchone()
-    assert row["purpose"] == "material"
-    assert row["result_status"] == "ok"
+    assert "Ок, вставить в материал" in page.text
+    assert get_material(conn, business_id, material_id)["content"] == "Черновик"
+
+    applied = client.post(
+        f"/materials/{material_id}/apply",
+        data={
+            "text": "Готовый текст для публикации.",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+        },
+        follow_redirects=False,
+    )
+    assert applied.status_code == 303
+    assert "ai_text_applied" in applied.headers["location"]
+
+    material = get_material(conn, business_id, material_id)
+    assert material["content"] == "Готовый текст для публикации."
+    assert material["ai_generated"] == 1
+    assert material["ai_model"] == "deepseek/deepseek-v4.1-flash-1017"
+    assert "Подготовь текст о наборе в группу" not in db_text(conn)
+
+
+def test_apply_returns_approved_material_to_draft(
+    client, conn, clock, business_id, material_id, monkeypatch
+):
+    approve_material(conn, business_id, material_id, clock.now_iso())
+    assert get_material(conn, business_id, material_id)["status"] == "approved"
+    monkeypatch.setattr(ai_service, "generate", fake_answer([]))
+
+    client.post(
+        f"/materials/{material_id}/generate",
+        data={"task": "Подготовь текст о наборе"}, follow_redirects=False,
+    )
+    applied = client.post(
+        f"/materials/{material_id}/apply",
+        data={"text": "Новый текст материала", "model": "m"},
+        follow_redirects=False,
+    )
+    assert applied.status_code == 303
+    assert "ai_text_applied_draft" in applied.headers["location"]
+    assert get_material(conn, business_id, material_id)["status"] == "draft"
+
+
+def test_apply_rejects_empty_text(client, conn, clock, business_id, material_id):
+    empty = client.post(
+        f"/materials/{material_id}/apply", data={"text": "   ", "model": "m"},
+        follow_redirects=False,
+    )
+    assert empty.status_code == 400
+    assert "пуст" in empty.text
+    assert get_material(conn, business_id, material_id)["content"] == "Черновик"
 
 
 def test_provider_403_is_recorded_without_retry(

@@ -72,19 +72,22 @@
 
 {% if mode == "result" and result %}
 <section class="card">
-  <h2>Ответ модели</h2>
-  <div class="pre-text">{{ result.text }}</div>
+  <h2>Проверьте ответ и подтвердите вставку</h2>
   <p class="muted">
-    {{ result.model }} · токенов: {{ result.tokens_in or "—" }} / {{ result.tokens_out or "—" }} ·
+    {{ provider }} · {{ result.model }} · токенов: {{ result.tokens_in or "—" }} / {{ result.tokens_out or "—" }} ·
     стоимость: {{ "%.4f"|format(result.cost_usd) if result.cost_usd is not none else "не сообщена" }} $
   </p>
-  <p class="muted">Текст запроса и ответ не сохранены (MES-D194). Скопируйте текст в новый материал и отметьте там признак «создано с применением ИИ» и модель.</p>
-  <p class="actions">
-    <a href="/materials/new">Создать материал с этим текстом</a>
-    {% if material %}<a href="/materials/{{ material.id }}">К материалу</a>{% else %}<a href="/materials">К материалам</a>{% endif %}
-    <a href="{{ action }}">Новое задание</a>
-  </p>
   {% if budget.warning %}<p class="warn">{{ budget.reason }}</p>{% endif %}
+  <form method="post" action="/materials/{{ material.id }}/apply">
+    {{ csrf_field(request) }}
+    <input type="hidden" name="model" value="{{ result.model }}">
+    <label>Текст для материала (можно поправить перед вставкой)
+      <textarea name="text" rows="12">{{ result.text }}</textarea>
+    </label>
+    <button type="submit">Ок, вставить в материал</button>
+    <a href="/materials/{{ material.id }}">Отмена</a>
+  </form>
+  <p class="muted">В материал попадёт только этот текст после нажатия «Ок»; текст задания не сохраняется, отдельного журнала ответов нет (MES-D194, MES-D201).</p>
 </section>
 {% endif %}
 {% endblock %}

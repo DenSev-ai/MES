@@ -183,6 +183,42 @@ def set_material_status(
         )
 
 
+def apply_generated_text(
+    conn: sqlite3.Connection,
+    business_id: int,
+    material_id: int,
+    *,
+    text: str | None,
+    model: str | None,
+    now_iso: str,
+) -> bool:
+    """Вставляет согласованный оператором ответ ИИ в текст материала (MES-D201).
+
+    Сохраняется только ответ после нажатия «Ок»; текст задания не хранится.
+    Возвращает True, если материал возвращён в черновик.
+    """
+    clean_text = _clean(text)
+    if clean_text is None:
+        raise MaterialError("Текст ответа пуст: вставлять нечего")
+    with transaction(conn):
+        current = get_material(conn, business_id, material_id)
+        status = str(current["status"])
+        reset = status in ("approved", "used")
+        conn.execute(
+            "UPDATE material SET content = ?, ai_generated = 1, ai_model = ?, status = ?,"
+            " updated_at = ? WHERE id = ? AND business_id = ?",
+            (
+                clean_text,
+                _clean(model),
+                "draft" if reset else status,
+                now_iso,
+                material_id,
+                business_id,
+            ),
+        )
+        return reset
+
+
 def approve_material(
     conn: sqlite3.Connection, business_id: int, material_id: int, now_iso: str
 ) -> None:

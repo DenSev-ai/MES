@@ -27,7 +27,7 @@ from ..services.ai import (
     generate_material_text,
 )
 from ..services.business import get_active_business
-from ..services.materials import get_material
+from ..services.materials import MaterialError, apply_generated_text, get_material
 from .common import get_conn, get_settings, journal_for, parse_form, templates_for
 
 router = APIRouter()
@@ -160,42 +160,6 @@ def _run(
     )
 
 
-@router.get("/materials/generate", response_class=HTMLResponse)
-def standalone_form(
-    request: Request,
-    conn: sqlite3.Connection = Depends(get_conn),
-    settings: Settings = Depends(get_settings),
-):
-    active = get_active_business(conn)
-    if active is None:
-        return RedirectResponse("/?message=business_required", status_code=303)
-    return _render(request, active=active, material=None, mode="form",
-                   settings=settings, conn=conn)
-
-
-@router.post("/materials/generate")
-async def standalone_run(
-    request: Request,
-    conn: sqlite3.Connection = Depends(get_conn),
-    settings: Settings = Depends(get_settings),
-    current_clock: Clock = Depends(get_clock),
-):
-    active = get_active_business(conn)
-    if active is None:
-        return RedirectResponse("/?message=business_required", status_code=303)
-    data = await parse_form(request)
-    task = data.get("task", "").strip()
-    if not task:
-        return _render(
-            request, active=active, material=None, mode="form", settings=settings,
-            conn=conn, error="Опишите задание для ИИ", status_code=400,
-        )
-    return _run(
-        request, conn, settings, current_clock, active, None,
-        task=task, confirm=data.get("confirm") == "1", material_id=None,
-    )
-
-
 @router.get("/materials/{material_id}/generate", response_class=HTMLResponse)
 def generate_form(
     material_id: int,
@@ -238,3 +202,42 @@ async def generate_route(
         request, conn, settings, current_clock, active, material,
         task=task, confirm=data.get("confirm") == "1", material_id=material_id,
     )
+
+
+@router.post("/materials/{material_id}/apply")
+async def apply_generated_route(
+    material_id: int,
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_conn),
+    settings: Settings = Depends(get_settings),
+    current_clock: Clock = Depends(get_clock),
+):
+    """Вставка согласованного оператором ответа ИИ в материал (MES-D201)."""
+    active = get_active_business(conn)
+    if active is None:
+        return RedirectResponse("/?message=business_required", status_code=303)
+    business_id = int(active["id"])
+    material = _material_or_none(conn, business_id, material_id)
+    if material is None:
+        return RedirectResponse("/materials?message=material_not_found", status_code=303)
+    data = await parse_form(request)
+    try:
+        reset = apply_generated_text(
+            conn, business_id, material_id,
+            text=data.get("text"), model=data.get("model"),
+            now_iso=current_clock.now_iso(),
+        )
+    except MaterialError as exc:
+        return _render(
+            request, active=active, material=material, mode="error", settings=settings,
+            conn=conn, error=str(exc), status_code=400,
+        )
+    journal = journal_for(conn, settings)
+    journal.audit("material.ai_apply", entity="material", entity_id=str(material_id),
+                  business_id=business_id)
+    journal.tech(
+        "info", "MOD-MATERIALS", "material.ai_applied", "Ответ ИИ вставлен в материал",
+        {"business_id": business_id, "material_id": material_id, "reset_to_draft": reset},
+    )
+    message = "ai_text_applied_draft" if reset else "ai_text_applied"
+    return RedirectResponse(f"/materials/{material_id}?message={message}", status_code=303)
