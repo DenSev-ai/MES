@@ -42,7 +42,7 @@
     <form method="post" action="/consents/rkn">
       {{ csrf_field(request) }}
       <label>Номер уведомления (необязательно) <input name="reference" maxlength="60"></label>
-      <label class="checkbox"><input type="checkbox" name="confirmed" value="1" required> Владелец подтвердил подачу уведомления</label>
+      <label class="checkbox"><input type="checkbox" name="confirmed" value="1" data-hint="Владелец подтверждает, что уведомление в Роскомнадзор подано. До отметки загрузка фотографий блокируется (MES-D087)." required> Владелец подтвердил подачу уведомления</label>
       <button type="submit">Сохранить подтверждение</button>
     </form>
   {% endif %}

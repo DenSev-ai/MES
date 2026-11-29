@@ -47,7 +47,7 @@
   </p>
   <form method="post" action="/photos" enctype="multipart/form-data">
     {{ csrf_field(request) }}
-    <label>Файл (JPEG или PNG, до {{ max_mb }} МБ) <input type="file" name="file" accept="image/jpeg,image/png" required></label>
+    <label>Файл (JPEG или PNG, до {{ max_mb }} МБ) <input type="file" name="file" accept="image/jpeg,image/png" data-hint="Файл изображения JPEG или PNG до 5 МБ. Принимается только при подтверждённом согласии на изображение. Пример: фото ребёнка на занятии." required></label>
     <label>Группа
       <select name="group_id">
         <option value="">Не указана</option>
@@ -56,9 +56,9 @@
         {% endfor %}
       </select>
     </label>
-    <label>Обезличенный номер ребёнка <input name="child_ref" maxlength="40" required placeholder="например, K-014"></label>
-    <label>Основание подтверждения <input name="basis" maxlength="200" required placeholder="например, согласие законного представителя у владельца"></label>
-    <label class="checkbox"><input type="checkbox" name="consent_confirmed" value="1" required> Согласие законного представителя на использование фотографии подтверждено владельцем</label>
+    <label>Обезличенный номер ребёнка <input name="child_ref" maxlength="40" data-hint="Номер ребёнка вместо имени: латиница, цифры, дефис. Имя и другие персональные данные не вводятся. Пример: K-014." required placeholder="например, K-014"></label>
+    <label>Основание подтверждения <input name="basis" maxlength="200" data-hint="Основание, по которому согласие подтверждено: внешний документ хранится у владельца. Пример: Согласие законного представителя от 12.11.2026." required placeholder="например, согласие законного представителя у владельца"></label>
+    <label class="checkbox"><input type="checkbox" name="consent_confirmed" value="1" data-hint="Подтвердите, что согласие законного представителя на использование фотографии есть. Без отметки загрузка запрещена (MES-D122)." required> Согласие законного представителя на использование фотографии подтверждено владельцем</label>
     <button type="submit">Загрузить</button>
   </form>
 </section>

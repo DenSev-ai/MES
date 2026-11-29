@@ -8,17 +8,17 @@
   <form method="post" action="/inquiries">
     {{ csrf_field(request) }}
     <label>Группа
-      <select name="group_id" required>
+      <select name="group_id" data-hint="Группа, в которую потенциально пойдёт ребёнок. От неё зависят приоритеты загрузки и аналитика. Пример: Китайский язык, 6 лет." required>
         <option value="">Выберите группу</option>
         {% for group in groups %}
         <option value="{{ group.id }}"{% if values.group_id == group.id|string %} selected{% endif %}>{{ group.label }}</option>
         {% endfor %}
       </select>
     </label>
-    <label>Источник обращения <input type="text" name="source" maxlength="120" value="{{ values.source }}" required></label>
-    <label>Имя родителя или законного представителя <input type="text" name="parent_name" maxlength="120" value="{{ values.parent_name }}" required></label>
-    <label>Контакт родителя <input type="text" name="parent_contact" maxlength="120" value="{{ values.parent_contact }}" required></label>
-    <label>Имя ребёнка <input type="text" name="child_name" maxlength="120" value="{{ values.child_name }}" required></label>
+    <label>Источник обращения <input type="text" name="source" maxlength="120" data-hint="Откуда пришло обращение: канал или площадка. Нужен для аналитики источников. Пример: Страница клуба во ВКонтакте." value="{{ values.source }}" required></label>
+    <label>Имя родителя или законного представителя <input type="text" name="parent_name" maxlength="120" data-hint="Имя родителя (законного представителя) для карточки обращения и связи. Пример: Анна." value="{{ values.parent_name }}" required></label>
+    <label>Контакт родителя <input type="text" name="parent_contact" maxlength="120" data-hint="Телефон или мессенджер родителя для связи и напоминаний. Пример: +7 900 123-45-67." value="{{ values.parent_contact }}" required></label>
+    <label>Имя ребёнка <input type="text" name="child_name" maxlength="120" data-hint="Имя ребёнка, чтобы различать обращения и не путать детей в группе. Пример: Миша." value="{{ values.child_name }}" required></label>
     <label>Возраст ребёнка, лет <input type="number" name="child_age" min="0" max="99" step="1" value="{{ values.child_age }}"></label>
     <p class="muted">Адрес, email, дата рождения, история платежей, переписка, фотографии и документы не запрашиваются (MES-D073).</p>
     <label>Тип следующего действия <input type="text" name="next_action_type" maxlength="60" value="{{ values.next_action_type }}"></label>

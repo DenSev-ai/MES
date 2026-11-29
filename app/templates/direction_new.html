@@ -7,7 +7,7 @@
   {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/directions{% if direction_id %}/{{ direction_id }}{% endif %}">
     {{ csrf_field(request) }}
-    <label>Название <input name="name" value="{{ values.get('name', '') }}" required></label>
+    <label>Название <input name="name" data-hint="Название учебного направления, по которому идёт набор. К направлению привязываются группы и обращения. Пример: Подготовка к школе." value="{{ values.get('name', '') }}" required></label>
     <label>Возраст или класс <input name="age_group" maxlength="120" value="{{ values.get('age_group') or '' }}"></label>
     <label>Формат занятий <input name="lesson_format" maxlength="120" value="{{ values.get('lesson_format') or '' }}"></label>
     {% set price = values.get('price_rub') %}

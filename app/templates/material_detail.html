@@ -104,8 +104,8 @@
   <p class="muted">Канал и дата обязательны. Запись фиксирует выполненное вручную действие и не заменяет пакет (MES-D134).</p>
   <form method="post" action="/materials/{{ material.id }}/publications">
     {{ csrf_field(request) }}
-    <label>Канал <input name="channel" maxlength="120" value="{{ values.channel or material.channel or '' }}" required></label>
-    <label>Дата публикации <input type="date" name="published_on" value="{{ values.published_on or today }}" required></label>
+    <label>Канал <input name="channel" maxlength="120" data-hint="Канал, где материал размещён. Должен совпадать с каналом пакета, иначе передача блокируется. Пример: Официальная страница клуба." value="{{ values.channel or material.channel or '' }}" required></label>
+    <label>Дата публикации <input type="date" name="published_on" data-hint="Дата фактического размещения. Без записи публикация считается неподтверждённой и не попадает в аналитику. Пример: 29.11.2026." value="{{ values.published_on or today }}" required></label>
     <label>Время (необязательно) <input type="time" name="published_time" value="{{ values.published_time }}"></label>
     <label>Примечание <input name="note" maxlength="200" value="{{ values.note }}"></label>
     <button type="submit">Отметить публикацию</button>

@@ -13,7 +13,7 @@
   <form method="post" action="/groups{% if group %}/{{ group.id }}{% endif %}">
     {{ csrf_field(request) }}
     <label>Направление
-      <select name="direction_id" required>
+      <select name="direction_id" data-hint="Направление, к которому относится группа. От него наследуются возраст, формат и цена, если у группы свои значения не заполнены. Пример: Китайский язык." required>
         <option value="">Выберите направление</option>
         {% for direction in directions %}
         <option value="{{ direction.id }}"{% if values.direction_id == direction.id|string %} selected{% endif %}>

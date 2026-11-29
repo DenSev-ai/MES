@@ -6,7 +6,7 @@
   {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/packages">
     {{ csrf_field(request) }}
-    <label>Канал <input name="channel" maxlength="120" value="{{ values.channel }}" required></label>
+    <label>Канал <input name="channel" maxlength="120" data-hint="Один канал, на который выдаётся разрешение. Передача по другому каналу блокируется. Пример: Официальная страница клуба." value="{{ values.channel }}" required></label>
     <p class="muted">Пакет действует только для одного канала; передача по другому каналу блокируется.</p>
     <label>Целевая аудитория <input name="audience" maxlength="200" value="{{ values.audience }}"></label>
     <label>Продвигаемая группа
@@ -19,8 +19,8 @@
         {% endfor %}
       </select>
     </label>
-    <label>Дата начала <input type="date" name="period_start" value="{{ values.period_start or today }}" required></label>
-    <label>Дата окончания <input type="date" name="period_end" value="{{ values.period_end }}" required></label>
+    <label>Дата начала <input type="date" name="period_start" data-hint="С какого дня разрешение действует. До этой даты передача блокируется. Пример: 01.12.2026." value="{{ values.period_start or today }}" required></label>
+    <label>Дата окончания <input type="date" name="period_end" data-hint="По какой день включительно действует разрешение. После него действие блокируется; продление — только новым пакетом. Пример: 14.12.2026." value="{{ values.period_end }}" required></label>
     <p class="muted">Период размещения задаёт срок действия разрешения; продление автоматически не выполняется.</p>
     <label class="checkbox"><input type="checkbox" name="paid_placement" value="1"{% if values.paid_placement %} checked{% endif %}> Платное размещение</label>
     <p class="muted">Платное размещение запрещено без отдельного предварительного согласования (MES-D080).</p>

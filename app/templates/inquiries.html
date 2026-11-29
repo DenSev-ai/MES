@@ -47,7 +47,7 @@
   <form method="post" action="/inquiries/settings" class="row">
     {{ csrf_field(request) }}
     <label>Интервал напоминаний, дней
-      <input type="number" name="reminder_days" min="1" max="365" step="1" value="{{ reminder_days }}" required>
+      <input type="number" name="reminder_days" min="1" max="365" step="1" data-hint="Через сколько дней без контакта MES подскажет связаться повторно. Порог применяется ко всем незавершённым обращениям. Пример: 3." value="{{ reminder_days }}" required>
     </label>
     <button type="submit">Сохранить интервал</button>
   </form>

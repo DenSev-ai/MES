@@ -110,7 +110,36 @@ label.checkbox input { width: auto; margin: 0; }
 }
 
 
-.footer {
+.field-number {
+  display: inline-block;
+  min-width: 18px;
+  margin-right: 6px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.field-help-mark {
+  color: var(--error);
+  font-weight: 700;
+  padding: 0 4px;
+  cursor: help;
+  user-select: none;
+}
+
+.field-help-popup {
+  position: fixed;
+  z-index: 50;
+  max-width: 360px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
   padding: 12px 24px;
   color: var(--muted);
   font-size: 12px;

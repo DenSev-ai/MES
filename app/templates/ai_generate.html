@@ -18,7 +18,7 @@
   <p class="muted">Передаётся только текст задания. Телефоны, email и номера карт заменяются токенами до отправки (MES-D133); текст запроса и ответ не сохраняются (MES-D194).</p>
   <form method="post" action="{{ action }}">
     {{ csrf_field(request) }}
-    <label>Что подготовить <textarea name="task" rows="8" required placeholder="Например: подготовь текст для страницы клуба о наборе в группу, без гарантий результата">{{ task }}</textarea></label>
+    <label>Что подготовить <textarea name="task" rows="8" data-hint="Задание для ИИ: что и о чём написать. Без персональных данных: телефоны и почта заменяются автоматически, адреса и школы блокируют отправку. Пример: Подготовь короткий текст о наборе в группу, без гарантий результата." required placeholder="Например: подготовь текст для страницы клуба о наборе в группу, без гарантий результата">{{ task }}</textarea></label>
     <button type="submit"{% if not has_key %} disabled{% endif %}>Сгенерировать текст</button>
     {% if material %}<a href="/materials/{{ material.id }}">Назад к материалу</a>{% else %}<a href="/materials">Назад к материалам</a>{% endif %}
   </form>
