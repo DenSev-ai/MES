@@ -20,6 +20,7 @@ from .scheduler import build_scheduler, catch_up
 from .services.backup import cleanup_verify_temp, pre_migration_backup
 from .web.groups import router as groups_router
 from .web.inquiries import router as inquiries_router
+from .web.materials import router as materials_router
 from .web.routes import router
 from .web.security import install_security
 
@@ -65,3 +66,4 @@ app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="stat
 app.include_router(router)
 app.include_router(groups_router)
 app.include_router(inquiries_router)
+app.include_router(materials_router)

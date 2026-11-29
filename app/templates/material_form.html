@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% set title = "Изменить материал" if material else "Новый материал" %}
+{% block title %}MES — {{ title }}{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h2>{{ title }}</h2>
+  {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/materials{% if material %}/{{ material.id }}{% endif %}">
+    {{ csrf_field(request) }}
+    <label>Название <input name="title" maxlength="200" value="{{ values.title }}" required></label>
+    <label>Канал <input name="channel" maxlength="120" value="{{ values.channel }}" placeholder="Например, официальная страница клуба"></label>
+    <p class="muted">Канал нужен для проверки действующего пакета согласования. Одно размещение — один канал.</p>
+    <label>Текст материала <textarea name="content" rows="12" required>{{ values.content }}</textarea></label>
+    <p class="muted">Черновик создаётся без подтверждения (FR-05). Правка утверждённого или использованного материала возвращает его в черновик.</p>
+    <button type="submit">Сохранить</button>
+    <a href="/materials">Назад к материалам</a>
+  </form>
+</section>
+{% endblock %}

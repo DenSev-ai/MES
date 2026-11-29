@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}MES — новый пакет согласования{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h2>Новый пакет согласования</h2>
+  {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/packages">
+    {{ csrf_field(request) }}
+    <label>Канал <input name="channel" maxlength="120" value="{{ values.channel }}" required></label>
+    <p class="muted">Пакет действует только для одного канала; передача по другому каналу блокируется.</p>
+    <label>Целевая аудитория <input name="audience" maxlength="200" value="{{ values.audience }}"></label>
+    <label>Продвигаемая группа
+      <select name="target_group_id">
+        <option value="">Не указана</option>
+        {% for group in groups %}
+        <option value="{{ group.id }}"{% if values.target_group_id == group.id|string %} selected{% endif %}>
+          {{ group.direction }}{% if group.age_group %} · {{ group.age_group }}{% endif %}
+        </option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Дата начала <input type="date" name="period_start" value="{{ values.period_start or today }}" required></label>
+    <label>Дата окончания <input type="date" name="period_end" value="{{ values.period_end }}" required></label>
+    <p class="muted">Период размещения задаёт срок действия разрешения; продление автоматически не выполняется.</p>
+    <label class="checkbox"><input type="checkbox" name="paid_placement" value="1"{% if values.paid_placement %} checked{% endif %}> Платное размещение</label>
+    <p class="muted">Платное размещение запрещено без отдельного предварительного согласования (MES-D080).</p>
+    <fieldset class="weekday-options">
+      <legend>Состав материалов</legend>
+      {% if materials %}
+        {% for item in materials %}
+        <label><input type="checkbox" name="material_id" value="{{ item.id }}"{% if item.id|string in values.material_ids %} checked{% endif %}> {{ item.title or ("Материал №" ~ item.id) }}{% if item.channel %} · {{ item.channel }}{% endif %}</label>
+        {% endfor %}
+      {% else %}
+        <p class="muted">Утверждённых материалов нет. Сначала <a href="/materials">создайте и утвердите материал</a>.</p>
+      {% endif %}
+    </fieldset>
+    <button type="submit">Сохранить черновик пакета</button>
+    <a href="/packages">Назад к пакетам</a>
+  </form>
+</section>
+{% endblock %}
