@@ -22,6 +22,14 @@
   </p>
 </section>
 
+{% if ads and not ads.allowed %}
+<section class="card">
+  <h2>Рекламные действия ограничены</h2>
+  <p class="warn">{{ ads.reason }}</p>
+  <p class="muted">Пока нет отметки или подтверждения, запись о публикации блокируется (MES-D176–MES-D179). Отметки ведутся в разделе <a href="/consents">«Согласия и отметки»</a>.</p>
+</section>
+{% endif %}
+
 <section class="card">
   <h2>Пакеты</h2>
   {% if packages %}

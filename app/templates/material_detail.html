@@ -94,6 +94,10 @@
 
 <section class="card">
   <h2>Отметить ручную публикацию</h2>
+  {% if ads and not ads.allowed %}
+  <p class="warn">{{ ads.reason }}</p>
+  <p class="muted">Отметьте наличие согласия или подтвердите действие в разделе <a href="/consents">«Согласия и отметки»</a>. До этого запись о публикации блокируется (MES-D176–MES-D179).</p>
+  {% endif %}
   <p class="muted">Канал и дата обязательны. Запись фиксирует выполненное вручную действие и не заменяет пакет (MES-D134).</p>
   <form method="post" action="/materials/{{ material.id }}/publications">
     {{ csrf_field(request) }}

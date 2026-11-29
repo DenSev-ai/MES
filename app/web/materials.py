@@ -25,6 +25,7 @@ from ..domain.materials import (
 )
 from ..infra.clock import Clock, clock
 from ..services.business import get_active_business
+from ..services.consent import ads_check
 from ..services.groups import list_groups
 from ..services.materials import (
     MaterialError,
@@ -211,6 +212,7 @@ def _material_detail(
         "package_statuses": PACKAGE_STATUS_LABELS,
         "values": _publication_values(values),
         "today": today,
+        "ads": ads_check(conn, business_id),
         "error": error,
         "message": request.query_params.get("message", ""),
     }
@@ -488,6 +490,7 @@ def packages_page(
         context["packages"] = list_packages(
             conn, int(active["id"]), today_from(current_clock.now_iso())
         )
+        context["ads"] = ads_check(conn, int(active["id"]))
     return templates.TemplateResponse(
         request, "packages.html", context, headers={"Cache-Control": "no-store"}
     )

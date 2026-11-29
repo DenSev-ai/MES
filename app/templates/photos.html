@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}MES — фотографии{% endblock %}
+{% block content %}
+{% set messages = {
+  "photo_uploaded": "Фотография принята: отметка согласия на изображение сохранена.",
+  "photo_deleted": "Фотография удалена.",
+  "business_required": "Сначала создайте или выберите бизнес."
+} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+{% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+
+{% if not active %}
+<section class="card">
+  <h2>Фотографии</h2>
+  <p>Активный бизнес не выбран. Создайте или выберите бизнес на <a href="/">главной странице</a>.</p>
+</section>
+{% else %}
+<section class="card">
+  <h2>{{ active["name"] }} · фотографии</h2>
+  <p class="muted">Согласие на изображение хранится у владельца вне MES; в карточке фиксируются признак подтверждения, основание, дата и учётная запись ОС (MES-D122). Имя ребёнка не вводится — только обезличенный номер.</p>
+  <p class="muted">
+    Уведомление РКН:
+    {% if rkn and rkn.confirmed %}подтверждено {{ rkn.confirmed_at[:16].replace("T", " ") }}{% else %}<span class="warn">не подтверждено</span>{% endif %}
+    · отметка «Фотографии»:
+    {% if photo_mark %}{{ photo_mark.label }}{% else %}не сообщено{% endif %}
+  </p>
+</section>
+
+{% if not (rkn and rkn.confirmed) %}
+<section class="card">
+  <h2>Загрузка заблокирована</h2>
+  <p class="warn">Обработка не начинается без подтверждения подачи уведомления Роскомнадзора (MES-D087).</p>
+  <p>Подтвердите подачу в разделе <a href="/consents">«Согласия и отметки»</a>.</p>
+</section>
+{% else %}
+<section class="card">
+  <h2>Загрузить фотографию</h2>
+  <form method="post" action="/photos" enctype="multipart/form-data">
+    {{ csrf_field(request) }}
+    <label>Файл (JPEG или PNG, до {{ max_mb }} МБ) <input type="file" name="file" accept="image/jpeg,image/png" required></label>
+    <label>Группа
+      <select name="group_id">
+        <option value="">Не указана</option>
+        {% for group in groups %}
+        <option value="{{ group.id }}">{{ group.direction }}{% if group.age_group %} · {{ group.age_group }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Обезличенный номер ребёнка <input name="child_ref" maxlength="40" required placeholder="например, K-014"></label>
+    <label>Основание подтверждения <input name="basis" maxlength="200" required placeholder="например, согласие законного представителя у владельца"></label>
+    <label class="checkbox"><input type="checkbox" name="consent_confirmed" value="1" required> Согласие законного представителя на использование фотографии подтверждено владельцем</label>
+    <button type="submit">Загрузить</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Загруженные фотографии</h2>
+  {% if photos %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>№</th><th>Группа</th><th>Номер ребёнка</th><th>Тип</th><th>Размер</th><th>Согласие</th><th>Загружено</th><th></th></tr></thead>
+    <tbody>
+      {% for item in photos %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.direction or "—" }}{% if item.group_age %} · {{ item.group_age }}{% endif %}</td>
+        <td>{{ item.child_ref or "—" }}</td>
+        <td>{{ item.mime_type }}</td>
+        <td>{{ (item.size_bytes / 1024) | round | int }} КБ</td>
+        <td>{{ item.basis }}{% if item.confirmed_by %}<div class="muted">{{ item.confirmed_by }}</div>{% endif %}</td>
+        <td>{{ item.created_at[:16].replace("T", " ") }}</td>
+        <td>
+          <form method="post" action="/photos/{{ item.id }}/delete">
+            {{ csrf_field(request) }}
+            <button type="submit">Удалить</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Фотографий нет.</p>
+  {% endif %}
+  <p class="muted">Файлы хранятся в `data/files/photos/` под случайными именами; имя файла от браузера не используется.</p>
+</section>
+{% endif %}
+{% endblock %}
