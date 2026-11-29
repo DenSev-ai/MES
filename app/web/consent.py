@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ..config import Settings
 from ..domain.consent import PURPOSES
+from ..domain.legal import DISCLAIMER, LEGAL_BASIS, RKN_LEGAL
 from ..infra.clock import Clock, clock
 from ..services.business import get_active_business
 from ..services.consent import (
@@ -69,6 +70,8 @@ def _consents_context(
         "purposes": PURPOSES,
         "marks": marks_overview(conn, business_id),
         "rkn": rkn_state(conn, business_id),
+        "rkn_legal": RKN_LEGAL,
+        "disclaimer": DISCLAIMER,
         "ads": ads_check(conn, business_id),
         "error": error,
         "message": message or request.query_params.get("message", ""),
@@ -89,6 +92,7 @@ def consents_page(
             request,
             "consents.html",
             {"active": None, "purposes": PURPOSES, "marks": [], "rkn": None, "ads": None,
+             "rkn_legal": RKN_LEGAL, "disclaimer": DISCLAIMER,
              "error": "", "message": request.query_params.get("message", "")},
             headers={"Cache-Control": "no-store"},
         )
@@ -246,6 +250,9 @@ def _photos_context(
         "groups": list_groups(conn, business_id),
         "rkn": rkn_state(conn, business_id),
         "photo_mark": state_for(conn, business_id, "photo"),
+        "photo_legal": LEGAL_BASIS["photo"],
+        "rkn_legal": RKN_LEGAL,
+        "disclaimer": DISCLAIMER,
         "max_mb": MAX_PHOTO_BYTES // (1024 * 1024),
         "error": error,
         "message": request.query_params.get("message", ""),
@@ -266,6 +273,8 @@ def photos_page(
             request,
             "photos.html",
             {"active": None, "photos": [], "groups": [], "rkn": None, "photo_mark": None,
+             "photo_legal": LEGAL_BASIS["photo"], "rkn_legal": RKN_LEGAL,
+             "disclaimer": DISCLAIMER,
              "max_mb": MAX_PHOTO_BYTES // (1024 * 1024), "error": "",
              "message": request.query_params.get("message", "")},
             headers={"Cache-Control": "no-store"},

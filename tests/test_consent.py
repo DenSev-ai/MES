@@ -260,6 +260,56 @@ def test_t_fr08_06_no_scans_or_personal_data_in_marks(client, conn, business_id)
     assert "multipart/form-data" not in page.text
 
 
+def test_legal_consequences_and_references_are_shown_for_each_purpose(
+    client, conn, business_id
+):
+    """MES-D198: под статусом каждой цели — последствие, наказание и ссылки на нормы."""
+    page = client.get("/consents")
+    html = page.text
+
+    assert html.count("Без согласия:") == 5
+    assert html.count("Наказание:") >= 6  # пять целей и блок уведомления РКН
+    assert html.count("Основание:") >= 6
+
+    for norm in (
+        "ст. 152.1 ГК РФ",
+        "ст. 18 38-ФЗ",
+        "ч. 3 ст. 6 152-ФЗ",
+        "ч. 1 ст. 13.11 КоАП РФ",
+        "ст. 22 152-ФЗ",
+    ):
+        assert norm in html
+
+    for money in ("10 000–15 000 ₽", "150 000–300 000 ₽", "100 000–500 000 ₽",
+                  "300 000–1 000 000 ₽", "100 000–300 000 ₽"):
+        assert money in html
+
+    for link in (
+        "cons_doc_LAW_5142",
+        "cons_doc_LAW_58968",
+        "cons_doc_LAW_61801",
+        "cons_doc_LAW_34661",
+    ):
+        assert link in html
+    assert 'rel="noopener noreferrer"' in html
+    assert "перед применением сверяйте" in html
+
+
+def test_block_message_contains_consequence_and_norms(client, conn, business_id, clock):
+    """Требование 4: отказ содержит последствие и нормы, а не только причину."""
+    material_id = prepare_package(conn, business_id, clock)
+    blocked = client.post(
+        f"/materials/{material_id}/publications",
+        data={"channel": CHANNEL, "published_on": "2026-11-21"},
+        follow_redirects=False,
+    )
+    assert blocked.status_code == 400
+    assert "Публикация заблокировано" in blocked.text
+    assert "ст. 18 38-ФЗ" in blocked.text
+    assert "Рекламное сообщение или публикация по каналу блокируется" in blocked.text
+
+
+
 def test_multipart_csrf_token_is_read_from_form_field():
     boundary = "----MESBoundary123"
     body = (

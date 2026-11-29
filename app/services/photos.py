@@ -65,7 +65,8 @@ def save_photo(
     if not consent_confirmed:
         raise PhotoError(
             "Загрузка запрещена: подтвердите согласие законного представителя "
-            "на использование фотографии (MES-D122)."
+            "на использование фотографии (MES-D122). Основание: ст. 152.1 ГК РФ, "
+            "ч. 1 ст. 9 152-ФЗ."
         )
     reference = (child_ref or "").strip()
     if not CHILD_REF_RE.match(reference):

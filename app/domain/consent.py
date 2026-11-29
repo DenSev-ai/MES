@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .legal import LEGAL_BASIS
+
 PURPOSES: dict[str, str] = {
     "parent_data": "Данные родителя",
     "child_data": "Данные ребёнка",
@@ -77,8 +79,13 @@ def consent_state(purpose: str, row: Mapping[str, Any] | None) -> ConsentState:
 
 
 def block_reason(purpose: str, state: ConsentState, action: str) -> str:
-    """Текст отказа для интерфейса без персональных данных."""
+    """Текст отказа: причина, последствие действия без согласия и нормы (MES-D198)."""
     title = PURPOSES.get(purpose, purpose)
     if state.reason:
-        return f"{action} заблокировано. {title}: {state.reason}"
-    return f"{action} заблокировано: нет отметки о согласии по цели «{title}»."
+        head = f"{action} заблокировано. {title}: {state.reason}"
+    else:
+        head = f"{action} заблокировано: нет отметки о согласии по цели «{title}»."
+    basis = LEGAL_BASIS.get(purpose)
+    if basis is None:
+        return head
+    return f"{head} {basis.consequence} Основание: {basis.norms}."

@@ -24,6 +24,12 @@
 
 <section class="card">
   <h2>Уведомление Роскомнадзора</h2>
+  <p class="muted">Без подтверждения: {{ rkn_legal.consequence }}</p>
+  <p class="muted">Наказание: {{ rkn_legal.penalty }}</p>
+  <p class="muted">
+    Основание: {{ rkn_legal.norms }}
+    {% for caption, url in rkn_legal.links %}· <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ caption }}</a>{% endfor %}
+  </p>
   {% if rkn and rkn.confirmed %}
     <p>Подтверждение подачи есть: {{ rkn.confirmed_at[:16].replace("T", " ") }}{% if rkn.reference %} · номер {{ rkn.reference }}{% endif %}.</p>
     <form method="post" action="/consents/rkn">
@@ -62,6 +68,12 @@
           {{ item.state.label }}
           {% if item.state.reason %}<div class="muted">{{ item.state.reason }}</div>{% endif %}
           {% if item.confirmed_at %}<div class="muted">подтверждено оператором {{ item.confirmed_at[:16].replace("T", " ") }}</div>{% endif %}
+          <div class="muted">Без согласия: {{ item.legal.consequence }}</div>
+          <div class="muted">Наказание: {{ item.legal.penalty }}</div>
+          <div class="muted">
+            Основание: {{ item.legal.norms }}
+            {% for caption, url in item.legal.links %}· <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ caption }}</a>{% endfor %}
+          </div>
         </td>
         <td>{{ item.marked_at[:16].replace("T", " ") if item.marked_at else "—" }}</td>
         <td>{{ item.marked_by or "—" }}</td>
@@ -88,6 +100,7 @@
     </tbody>
   </table></div>
   <p class="muted">Подтверждение оператора после отзыва действует до следующего отзыва (MES-D174) и в технический журнал не записывается (MES-D178).</p>
+  <p class="muted">{{ disclaimer }}</p>
 </section>
 {% endif %}
 {% endblock %}

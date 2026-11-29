@@ -12,6 +12,7 @@ import sqlite3
 from typing import Any
 
 from ..domain.consent import PURPOSES, ConsentState, consent_state
+from ..domain.legal import LEGAL_BASIS
 from ..infra.db import fetch_all, fetch_one, transaction
 
 
@@ -80,6 +81,7 @@ def marks_overview(conn: sqlite3.Connection, business_id: int) -> list[dict[str,
                 "marked_by": row["marked_by"] if row is not None else None,
                 "revoked_at": row["revoked_marked_at"] if row is not None else None,
                 "confirmed_at": row["operator_confirmed_at"] if row is not None else None,
+                "legal": LEGAL_BASIS[purpose],
             }
         )
     return overview
@@ -215,6 +217,7 @@ def require_rkn(conn: sqlite3.Connection, business_id: int) -> None:
     if not rkn_state(conn, business_id)["confirmed"]:
         raise ConsentError(
             "Обработка не начинается: подтвердите подачу уведомления Роскомнадзора "
-            "в разделе «Согласия и отметки» (MES-D087)."
+            "в разделе «Согласия и отметки» (MES-D087). Основание: ст. 22 152-ФЗ; "
+            "ч. 10 ст. 13.11 КоАП РФ."
         )
 

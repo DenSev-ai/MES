@@ -30,11 +30,21 @@
 <section class="card">
   <h2>Загрузка заблокирована</h2>
   <p class="warn">Обработка не начинается без подтверждения подачи уведомления Роскомнадзора (MES-D087).</p>
+  <p class="muted">Без подтверждения: {{ rkn_legal.consequence }} Наказание: {{ rkn_legal.penalty }}</p>
+  <p class="muted">
+    Основание: {{ rkn_legal.norms }}
+    {% for caption, url in rkn_legal.links %}· <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ caption }}</a>{% endfor %}
+  </p>
   <p>Подтвердите подачу в разделе <a href="/consents">«Согласия и отметки»</a>.</p>
 </section>
 {% else %}
 <section class="card">
   <h2>Загрузить фотографию</h2>
+  <p class="muted">Без согласия: {{ photo_legal.consequence }} Наказание: {{ photo_legal.penalty }}</p>
+  <p class="muted">
+    Основание: {{ photo_legal.norms }}
+    {% for caption, url in photo_legal.links %}· <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ caption }}</a>{% endfor %}
+  </p>
   <form method="post" action="/photos" enctype="multipart/form-data">
     {{ csrf_field(request) }}
     <label>Файл (JPEG или PNG, до {{ max_mb }} МБ) <input type="file" name="file" accept="image/jpeg,image/png" required></label>
