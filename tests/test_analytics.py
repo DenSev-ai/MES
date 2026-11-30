@@ -251,6 +251,7 @@ def test_targets_only_for_target_business(conn, clock):
     summary = success(conn, business_id, date(2026, 11, 22))
     assert summary["overall"] == "awaiting_launch"
     assert summary["target_business"] is True
+    assert summary["baseline_known_capacity"] == 67
 
 
 def test_evaluation_window_two_full_months(conn, clock):
@@ -305,6 +306,12 @@ def test_monthly_check_saved_once_and_catch_up(conn, clock, journal):
     assert checks[0]["period_start"] == "2026-11-01"
     assert checks[0]["snapshot"]["catch_up"] is True
     assert checks[0]["snapshot"]["seats_status"] == "met"
+    statuses = {
+        row["code"]: row["status"]
+        for row in conn.execute("SELECT code, status FROM metric_target WHERE business_id = ?",
+                                (business_id,))
+    }
+    assert statuses == {"seats_gain_other": "met", "chinese_fill_pct": "no_data"}
 
     assert run_monthly_checks(conn, journal, clock) == []
     assert len(monthly_checks(conn, business_id)) == 1
@@ -316,6 +323,9 @@ def test_monthly_check_saved_once_and_catch_up(conn, clock, journal):
     assert checks[0]["period_start"] == "2026-12-01"
     assert checks[0]["snapshot"]["catch_up"] is False
 
-    manual = save_monthly_check(conn, business_id, date(2026, 11, 22), clock.now_iso())
+    manual = save_monthly_check(conn, business_id, date(2026, 11, 22), clock.now_iso(),
+                                manual=True)
     assert manual is not None
-    assert len(monthly_checks(conn, business_id)) == 2
+    checks = monthly_checks(conn, business_id)
+    assert len(checks) == 2
+    assert any(check["snapshot"].get("manual") for check in checks)

@@ -176,6 +176,9 @@
         </tr>
       </tbody>
     </table></div>
+    {% if success.baseline_snapshot_capacity is not none and success.baseline_snapshot_capacity != success.baseline_known_capacity %}
+    <p class="muted">Базовый снимок в MES содержит {{ success.baseline_snapshot_capacity }} известных мест; для показателя MES-D107 действует база 33 из 67 известных мест (MES-D107, MES-D209).</p>
+    {% endif %}
     {% if success.group_notes %}
     <div class="banner" role="status">
       Требуют уточнения:
@@ -202,7 +205,7 @@
           <td>{{ check.snapshot.current_seats if check.snapshot.current_seats is not none else "—" }}</td>
           <td>{{ check.snapshot.gain if check.snapshot.gain is not none else "—" }}</td>
           <td>{% if check.snapshot.chinese_pct is not none %}{{ check.snapshot.chinese_pct }} %{% else %}нет данных{% endif %}</td>
-          <td>{{ "догоняющий запуск" if check.snapshot.catch_up else "по сроку" }}</td>
+          <td>{% if check.snapshot.manual %}по запросу{% elif check.snapshot.catch_up %}догоняющий запуск{% else %}по сроку{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

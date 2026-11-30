@@ -358,13 +358,17 @@ def report(
 
     load_rows = []
     for group in list_groups(conn, business_id):
+        free = group["free_seats"]
+        if free is None and group["capacity"] is not None and group["enrolled"] is not None:
+            # Пустое «Свободно» считается как вместимость минус занятые места (MES-D157).
+            free = int(group["capacity"]) - int(group["enrolled"])
         load_rows.append(
             {
                 "id": int(group["id"]),
                 "label": labels.get(int(group["id"]), str(group["direction"])),
                 "capacity": group["capacity"],
                 "enrolled": group["enrolled"],
-                "free_seats": group["free_seats"],
+                "free_seats": free,
                 "data_state": group["data_state"],
             }
         )
@@ -547,7 +551,9 @@ def success(conn: sqlite3.Connection, business_id: int, today: date) -> dict[str
     result.update(
         {
             "baseline_seats": base_seats,
-            "baseline_known_capacity": baseline_known_capacity(conn, business_id),
+            # База MES-D107 — 33 из 67 известных мест; снимок в MES показывается отдельно.
+            "baseline_known_capacity": TARGET_BASE_KNOWN,
+            "baseline_snapshot_capacity": baseline_known_capacity(conn, business_id),
             "current_seats": current_seats,
             "current_capacity": _sum(row["capacity"] for row in other),
             "target_seats": target_seats,
@@ -601,6 +607,7 @@ def save_monthly_check(
     now_iso: str,
     *,
     catch_up: bool = False,
+    manual: bool = False,
 ) -> dict[str, Any] | None:
     """Сохраняет обезличенную сверку показателя успеха за месяц (MES-D210).
 
@@ -625,6 +632,7 @@ def save_monthly_check(
         "launch_date": summary.get("launch_date"),
         "deadline": summary.get("deadline"),
         "catch_up": bool(catch_up),
+        "manual": bool(manual),
     }
     with transaction(conn):
         conn.execute(
@@ -641,8 +649,11 @@ def save_monthly_check(
         for code, key in (("seats_gain_other", "seats_status"),
                           ("chinese_fill_pct", "chinese_status")):
             status = str(summary.get(key) or "no_data")
+            # Промежуточные состояния цели хранятся как planned или active (MES-D107).
             if status == "awaiting_launch":
                 status = "planned"
+            elif status == "pending":
+                status = "active"
             conn.execute(
                 "UPDATE metric_target SET status = ? WHERE business_id = ? AND code = ?",
                 (status, int(business_id), code),

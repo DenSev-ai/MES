@@ -174,7 +174,7 @@ def run_check(
         return RedirectResponse("/?message=business_required", status_code=303)
     business_id = int(active["id"])
     today = date.fromisoformat(current_clock.today_iso())
-    summary = save_monthly_check(conn, business_id, today, current_clock.now_iso())
+    summary = save_monthly_check(conn, business_id, today, current_clock.now_iso(), manual=True)
     if summary is None:
         return RedirectResponse("/analytics?message=check_unavailable", status_code=303)
     journal = journal_for(conn, settings)
