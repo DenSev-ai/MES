@@ -22,6 +22,7 @@ from .infra.db import connect, fetch_one, transaction
 from .infra.logging import Journal
 from .services.backup import create_backup
 from .services.analytics import run_monthly_checks
+from .services.market import run_market_weekly
 from .services.retention import purge_expired
 
 MSK = ZoneInfo("Europe/Moscow")
@@ -43,6 +44,10 @@ DAILY_JOBS: tuple[JobSpec, ...] = (
 
 MONTHLY_JOBS: tuple[JobSpec, ...] = (
     JobSpec("job.analytics.monthly", 11, 0, "Ежемесячная сверка показателя успеха"),
+)
+
+WEEKLY_JOBS: tuple[JobSpec, ...] = (
+    JobSpec("job.market.weekly", 10, 0, "Мониторинг конкурентов"),
 )
 
 
@@ -96,6 +101,26 @@ def _run_analytics(settings: Settings, clock: Clock) -> None:
         conn.close()
 
 
+def _run_market(settings: Settings, clock: Clock) -> None:
+    """Недельный мониторинг конкурентов (MES-D219)."""
+    conn = connect(settings.db_path)
+    try:
+        journal = Journal(conn, settings.logs_dir, clock)
+        run_market_weekly(conn, clock, journal)
+        _mark_done(conn, "job.market.weekly", clock)
+    finally:
+        conn.close()
+
+
+def weekly_planned(now: datetime) -> datetime:
+    """Плановое время недельной задачи: понедельник 10:00 MSK, не позже текущего момента."""
+    monday = now.date() - timedelta(days=now.weekday())
+    planned = datetime.combine(monday, dt_time(10, 0), tzinfo=MSK)
+    if now < planned:
+        planned -= timedelta(days=7)
+    return planned
+
+
 def _mark_done(conn, job_id: str, clock: Clock) -> None:
     with transaction(conn):
         conn.execute(
@@ -107,7 +132,9 @@ def _mark_done(conn, job_id: str, clock: Clock) -> None:
         )
 
 
-def catch_up(conn, settings: Settings, journal: Journal, clock: Clock) -> list[str]:
+def catch_up(
+    conn, settings: Settings, journal: Journal, clock: Clock, *, market_transport=None
+) -> list[str]:
     """Выполняет пропущенные задачи, если их плановое время уже прошло.
 
     Возвращает список выполненных задач. Повторный запуск за тот же день
@@ -144,6 +171,18 @@ def catch_up(conn, settings: Settings, journal: Journal, clock: Clock) -> list[s
         journal.tech("info", "MOD-ANALYTICS", "job.catch_up",
                      f"Выполнена пропущенная задача {spec.job_id}", {"catch_up": True})
         executed.append(spec.job_id)
+
+    for spec in WEEKLY_JOBS:
+        planned = weekly_planned(now_msk)
+        row = fetch_one(conn, "SELECT last_success_at FROM job_state WHERE job_id = ?", (spec.job_id,))
+        last_success = row["last_success_at"] if row else None
+        if last_success and last_success >= planned.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"):
+            continue
+        run_market_weekly(conn, clock, journal, catch_up=True, transport=market_transport)
+        _mark_done(conn, spec.job_id, clock)
+        journal.tech("info", "MOD-MARKET", "job.catch_up",
+                     f"Выполнена пропущенная задача {spec.job_id}", {"catch_up": True})
+        executed.append(spec.job_id)
     return executed
 
 
@@ -168,6 +207,12 @@ def build_scheduler(settings: Settings, clock: Clock | None = None) -> Backgroun
         id="job.analytics.monthly",
         replace_existing=True,
     )
+    scheduler.add_job(
+        lambda: _run_market(settings, clock),
+        CronTrigger(day_of_week="mon", hour=10, minute=0, timezone=MSK),
+        id="job.market.weekly",
+        replace_existing=True,
+    )
     return scheduler
 
 
@@ -185,4 +230,10 @@ def planned_times(now: datetime | None = None) -> list[dict[str, object]]:
             next_month = (first + timedelta(days=32)).replace(day=1)
             first = datetime.combine(next_month.date(), dt_time(spec.hour, spec.minute), tzinfo=MSK)
         result.append({"id": spec.job_id, "title": spec.title, "next_run": first.isoformat(timespec="minutes")})
+    for spec in WEEKLY_JOBS:
+        monday = moment.date() - timedelta(days=moment.weekday())
+        planned = datetime.combine(monday, dt_time(spec.hour, spec.minute), tzinfo=MSK)
+        if planned <= moment:
+            planned += timedelta(days=7)
+        result.append({"id": spec.job_id, "title": spec.title, "next_run": planned.isoformat(timespec="minutes")})
     return result
