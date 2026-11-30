@@ -22,7 +22,7 @@ from .infra.db import connect, fetch_one, transaction
 from .infra.logging import Journal
 from .services.backup import create_backup
 from .services.analytics import run_monthly_checks
-from .services.market import run_market_weekly
+from .services.market import run_market_monthly, run_market_weekly
 from .services.retention import purge_expired
 
 MSK = ZoneInfo("Europe/Moscow")
@@ -44,6 +44,7 @@ DAILY_JOBS: tuple[JobSpec, ...] = (
 
 MONTHLY_JOBS: tuple[JobSpec, ...] = (
     JobSpec("job.analytics.monthly", 11, 0, "Ежемесячная сверка показателя успеха"),
+    JobSpec("job.market.monthly", 11, 0, "Месячный обзор рынка"),
 )
 
 WEEKLY_JOBS: tuple[JobSpec, ...] = (
@@ -106,8 +107,19 @@ def _run_market(settings: Settings, clock: Clock) -> None:
     conn = connect(settings.db_path)
     try:
         journal = Journal(conn, settings.logs_dir, clock)
-        run_market_weekly(conn, clock, journal)
+        run_market_weekly(conn, clock, journal, settings=settings)
         _mark_done(conn, "job.market.weekly", clock)
+    finally:
+        conn.close()
+
+
+def _run_market_monthly(settings: Settings, clock: Clock) -> None:
+    """Месячный обзор рынка (MES-D219)."""
+    conn = connect(settings.db_path)
+    try:
+        journal = Journal(conn, settings.logs_dir, clock)
+        run_market_monthly(conn, clock, journal, settings=settings)
+        _mark_done(conn, "job.market.monthly", clock)
     finally:
         conn.close()
 
@@ -166,7 +178,10 @@ def catch_up(
         last_success = row["last_success_at"] if row else None
         if last_success and last_success >= planned.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"):
             continue
-        run_monthly_checks(conn, journal, clock, catch_up=True)
+        if spec.job_id == "job.market.monthly":
+            run_market_monthly(conn, clock, journal, catch_up=True, settings=settings)
+        else:
+            run_monthly_checks(conn, journal, clock, catch_up=True)
         _mark_done(conn, spec.job_id, clock)
         journal.tech("info", "MOD-ANALYTICS", "job.catch_up",
                      f"Выполнена пропущенная задача {spec.job_id}", {"catch_up": True})
@@ -178,7 +193,8 @@ def catch_up(
         last_success = row["last_success_at"] if row else None
         if last_success and last_success >= planned.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"):
             continue
-        run_market_weekly(conn, clock, journal, catch_up=True, transport=market_transport)
+        run_market_weekly(conn, clock, journal, catch_up=True, transport=market_transport,
+                          settings=settings)
         _mark_done(conn, spec.job_id, clock)
         journal.tech("info", "MOD-MARKET", "job.catch_up",
                      f"Выполнена пропущенная задача {spec.job_id}", {"catch_up": True})
@@ -211,6 +227,12 @@ def build_scheduler(settings: Settings, clock: Clock | None = None) -> Backgroun
         lambda: _run_market(settings, clock),
         CronTrigger(day_of_week="mon", hour=10, minute=0, timezone=MSK),
         id="job.market.weekly",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        lambda: _run_market_monthly(settings, clock),
+        CronTrigger(day=1, hour=11, minute=0, timezone=MSK),
+        id="job.market.monthly",
         replace_existing=True,
     )
     return scheduler

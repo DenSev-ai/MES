@@ -202,6 +202,7 @@ def generate_material_text(
     purpose: str = "material",
     confirm: bool = False,
     transport=None,
+    template_text: str | None = None,
 ) -> GenerationResult:
     """Готовит текст через OpenRouter: обезличивание, проверка ПД, лимит, вызов.
 
@@ -233,7 +234,10 @@ def generate_material_text(
         )
         raise AiLimitReached(budget.reason)
 
-    prompt = build_prompt(anonymize(task), _prompt_template(settings))
+    prompt = build_prompt(
+        anonymize(task),
+        template_text if template_text is not None else _prompt_template(settings),
+    )
     try:
         result = generate(
             api_key=key,

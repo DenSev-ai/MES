@@ -320,6 +320,46 @@ def purge_expired(conn: sqlite3.Connection, journal: Journal, clock: Clock, file
                     candidate.unlink(missing_ok=True)
             removed["photo"] = removed.get("photo", 0) + len(photos)
 
+        observations = fetch_all(
+            conn,
+            "SELECT id FROM market_observation WHERE business_id = ? AND retrieved_at < ?",
+            (business_id, cutoff),
+        )
+        if observations:
+            with transaction(conn):
+                conn.executemany(
+                    "DELETE FROM market_observation WHERE id = ?",
+                    [(int(row["id"]),) for row in observations],
+                )
+                conn.execute(
+                    "INSERT INTO deletion_log (business_id, category, record_count, basis, method,"
+                    " deleted_at) VALUES (?,?,?,?,?,?)",
+                    (business_id, "market_observation", len(observations),
+                     f"retention_days={retention_days}", "delete", clock.now_iso()),
+                )
+            removed["market_observation"] = (
+                removed.get("market_observation", 0) + len(observations)
+            )
+
+        snapshots = fetch_all(
+            conn,
+            "SELECT id FROM market_snapshot WHERE business_id = ? AND fetched_at < ?",
+            (business_id, cutoff),
+        )
+        if snapshots:
+            with transaction(conn):
+                conn.executemany(
+                    "DELETE FROM market_snapshot WHERE id = ?",
+                    [(int(row["id"]),) for row in snapshots],
+                )
+                conn.execute(
+                    "INSERT INTO deletion_log (business_id, category, record_count, basis, method,"
+                    " deleted_at) VALUES (?,?,?,?,?,?)",
+                    (business_id, "market_snapshot", len(snapshots),
+                     f"retention_days={retention_days}", "delete", clock.now_iso()),
+                )
+            removed["market_snapshot"] = removed.get("market_snapshot", 0) + len(snapshots)
+
     if removed:
         journal.tech("info", "MOD-RETENTION", "retention.deleted", "Удалены данные по срокам хранения", removed)
         journal.audit("retention.purge", entity="retention", result="ok")
