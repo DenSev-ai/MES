@@ -8,14 +8,22 @@ import pytest
 
 from app.domain.market import (
     MarketUrlError,
+    analysis_task_text,
+    change_summary,
     clean_url,
+    diff_paragraphs,
     domain_of,
     extract_links,
+    extract_text,
     limit_state,
     mask_url,
+    monthly_report_text,
+    normalize_text,
+    paragraphs,
     robots_allows,
     source_label,
     week_bounds,
+    weekly_report_text,
 )
 
 
@@ -88,3 +96,85 @@ def test_extract_links_external_only():
 
 def test_source_label_has_domain_and_path():
     assert source_label("https://example.com/news") == "example.com/news"
+
+
+def test_extract_text_removes_boilerplate():
+    html = (
+        "<html><head><script>alert('x')</script></head>"
+        "<body><nav>Меню сайта</nav>"
+        "<h1>Заголовок страницы</h1>"
+        "<p>Первый содержательный абзац текста страницы.</p>"
+        "<footer>Подвал сайта</footer></body></html>"
+    )
+    text = extract_text(html)
+    assert "Заголовок страницы" in text
+    assert "Первый содержательный абзац" in text
+    assert "Меню сайта" not in text
+    assert "Подвал сайта" not in text
+    assert "alert" not in text
+
+
+def test_normalize_and_paragraphs():
+    raw = "  Первый   абзац\n\n\nПервый   абзац\nКоротко\nВторой абзац текста страницы"
+    assert normalize_text(raw) == "Первый абзац\nКоротко\nВторой абзац текста страницы"
+    assert paragraphs(raw) == ("Второй абзац текста страницы",)
+
+
+def test_diff_detects_significant_change_only():
+    old = ("Первый абзац старого текста", "Второй абзац старого текста")
+    same = ("Первый абзац старого текста", "Третий абзац нового текста")
+    one_change = diff_paragraphs(old, same)
+    assert one_change["significant"] is False
+    assert one_change["added_count"] == 1 and one_change["removed_count"] == 1
+    many = diff_paragraphs(old, ("Новый первый абзац", "Новый второй абзац"))
+    assert many["significant"] is True
+    assert "новых абзацев" in change_summary(many)
+
+
+def test_weekly_report_has_sections():
+    text = weekly_report_text(
+        business_name="БАБА-КЛАВА",
+        period_start="2026-11-23",
+        period_end="2026-11-29",
+        generated_at="2026-11-30T10:00:00+03:00",
+        catch_up=True,
+        changes=[{"label": "site.ru", "summary": "Изменение текста", "significance": "medium",
+                  "url": "https://site.ru/"}],
+        unchanged=["other.ru"],
+        unavailable=[{"label": "bad.ru", "reason": "Источник не ответил вовремя"}],
+        limits={"percent": {"sources": 100, "queries": 50, "minutes": 20}, "stop": True},
+    )
+    assert "Мониторинг конкурентов" in text
+    assert "Изменения:" in text
+    assert "Источники без существенных изменений:" in text
+    assert "other.ru" in text
+    assert "Недоступные источники:" in text
+    assert "bad.ru" in text
+    assert "догоняющий запуск" in text
+    assert "отчёт частичный" in text
+    assert "требуется проверка оператором" in text
+
+
+def test_monthly_report_groups_and_gaps():
+    text = monthly_report_text(
+        business_name="БАБА-КЛАВА",
+        period_start="2026-11-01",
+        period_end="2026-11-30",
+        generated_at="2026-11-30T11:00:00+03:00",
+        catch_up=False,
+        groups=[{"title": "Конкуренты", "items": [{"label": "site.ru", "summary": "Новые группы"}]}],
+        unavailable=[],
+        limits={"percent": {"sources": 10, "queries": 5, "minutes": 2}, "stop": False},
+        gaps_note="пропущен октябрь",
+    )
+    assert "Обзор рынка Севастополя" in text
+    assert "Конкуренты:" in text
+    assert "site.ru: Новые группы" in text
+    assert "пропущен октябрь" in text
+    assert "Выводы не сформированы" in text
+
+
+def test_analysis_task_contains_only_observations():
+    task = analysis_task_text(["site.ru: новые абзацы: 2"])
+    assert "site.ru: новые абзацы: 2" in task
+    assert "без персональных данных" in task

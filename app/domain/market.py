@@ -209,3 +209,229 @@ def source_label(url: str) -> str:
 
 def content_hash(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+BOILERPLATE_TAGS = frozenset({
+    "script", "style", "noscript", "nav", "header", "footer", "aside", "form", "svg",
+})
+BLOCK_TAGS = frozenset({
+    "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
+    "section", "article", "tr", "td", "blockquote",
+})
+
+
+class _TextParser(HTMLParser):
+    """Собирает текст страницы без служебных блоков (MES-D214)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        name = tag.lower()
+        if name in BOILERPLATE_TAGS:
+            self.skip += 1
+            return
+        if not self.skip and name in BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        name = tag.lower()
+        if name in BOILERPLATE_TAGS:
+            self.skip = max(0, self.skip - 1)
+            return
+        if not self.skip and name in BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self.skip and data.strip():
+            self.parts.append(data)
+
+
+def extract_text(html: str) -> str:
+    """Текст страницы без меню, рекламы и служебных блоков."""
+    parser = _TextParser()
+    try:
+        parser.feed(html or "")
+    except Exception:  # noqa: BLE001 - битая разметка не должна ломать проверку
+        pass
+    return "".join(parser.parts)
+
+
+def normalize_text(text: str) -> str:
+    """Нормализация: единые пробелы, без пустых строк и повторов."""
+    result: list[str] = []
+    for raw_line in (text or "").replace("\xa0", " ").splitlines():
+        line = " ".join(raw_line.split())
+        if not line or line in ("|", "-", "—"):
+            continue
+        if result and result[-1] == line:
+            continue
+        result.append(line)
+    return "\n".join(result)
+
+
+def paragraphs(text: str, *, minimum: int = 15) -> tuple[str, ...]:
+    """Значимые абзацы: короткие строки (меню, подписи) не учитываются."""
+    return tuple(line for line in normalize_text(text).splitlines() if len(line) >= minimum)
+
+
+def diff_paragraphs(old: tuple[str, ...], new: tuple[str, ...]) -> dict[str, object]:
+    """Существенные изменения по абзацам; два и более изменений — значимо."""
+    old_set, new_set = set(old), set(new)
+    added = [item for item in new if item not in old_set]
+    removed = [item for item in old if item not in new_set]
+    return {
+        "added": added[:10],
+        "removed": removed[:10],
+        "added_count": len(added),
+        "removed_count": len(removed),
+        "significant": len(added) >= CHANGE_PARAGRAPH_THRESHOLD
+        or len(removed) >= CHANGE_PARAGRAPH_THRESHOLD,
+    }
+
+
+def change_summary(diff: dict[str, object]) -> str:
+    """Короткое описание изменения для наблюдения и отчёта."""
+    added = int(diff.get("added_count") or 0)
+    removed = int(diff.get("removed_count") or 0)
+    if not added and not removed:
+        return "Существенных изменений нет"
+    parts = []
+    if added:
+        parts.append(f"новых абзацев: {added}")
+    if removed:
+        parts.append(f"исчезло абзацев: {removed}")
+    return "Изменение текста (" + ", ".join(parts) + ")"
+
+
+def _limits_line(limits: dict[str, object]) -> str:
+    percent = limits.get("percent") or {}
+    return (
+        "Лимиты недели: источники {sources}%, запросы {queries}%, минуты {minutes}%."
+        .format(
+            sources=percent.get("sources", 0),
+            queries=percent.get("queries", 0),
+            minutes=percent.get("minutes", 0),
+        )
+    )
+
+
+def weekly_report_text(
+    *,
+    business_name: str,
+    period_start: str,
+    period_end: str,
+    generated_at: str,
+    catch_up: bool,
+    changes: list[dict[str, object]],
+    unchanged: list[str],
+    unavailable: list[dict[str, str]],
+    limits: dict[str, object],
+    conclusion: str | None = None,
+) -> str:
+    """Текст недельного отчёта конкурентов (MES-D216)."""
+    lines = [
+        "Мониторинг конкурентов",
+        f"Бизнес: {business_name}",
+        f"Период: {period_start} — {period_end}",
+        f"Сформирован: {generated_at}",
+    ]
+    if catch_up:
+        lines.append("Отметка: догоняющий запуск")
+    lines.append("")
+    lines.append("Изменения:")
+    if changes:
+        for item in changes:
+            lines.append(
+                f"- {item.get('label')}: {item.get('summary')}; значимость: "
+                f"{item.get('significance') or 'не оценена'}; источник: {item.get('url')}"
+            )
+    else:
+        lines.append("- Существенных изменений не обнаружено.")
+    lines.append("")
+    lines.append("Источники без существенных изменений:")
+    if unchanged:
+        for label in unchanged:
+            lines.append(f"- {label}")
+    else:
+        lines.append("- нет")
+    lines.append("")
+    lines.append("Недоступные источники:")
+    if unavailable:
+        for item in unavailable:
+            lines.append(f"- {item.get('label')}: {item.get('reason')}")
+    else:
+        lines.append("- нет")
+    lines.append("")
+    lines.append("Ограничения:")
+    lines.append("- " + _limits_line(limits))
+    if limits.get("stop"):
+        lines.append("- Достигнут предел лимита: отчёт частичный.")
+    lines.append("")
+    lines.append("Вывод:")
+    lines.append(conclusion or "Наблюдения без вывода: требуется проверка оператором.")
+    return "\n".join(lines)
+
+
+def monthly_report_text(
+    *,
+    business_name: str,
+    period_start: str,
+    period_end: str,
+    generated_at: str,
+    catch_up: bool,
+    groups: list[dict[str, object]],
+    unavailable: list[dict[str, str]],
+    limits: dict[str, object],
+    conclusion: str | None = None,
+    gaps_note: str = "",
+) -> str:
+    """Текст месячного обзора рынка (MES-D217)."""
+    lines = [
+        "Обзор рынка Севастополя",
+        f"Бизнес: {business_name}",
+        f"Период: {period_start} — {period_end}",
+        f"Сформирован: {generated_at}",
+    ]
+    if catch_up:
+        lines.append("Отметка: догоняющий запуск")
+    if gaps_note:
+        lines.append(f"Пропуски: {gaps_note}")
+    lines.append("")
+    lines.append("Подтверждённые изменения по рыночным факторам:")
+    if groups:
+        for group in groups:
+            lines.append(f"{group.get('title')}:")
+            for item in group.get("items") or []:
+                lines.append(f"- {item.get('label')}: {item.get('summary')}")
+    else:
+        lines.append("- Подтверждённых изменений нет.")
+    lines.append("")
+    lines.append("Недоступные источники:")
+    if unavailable:
+        for item in unavailable:
+            lines.append(f"- {item.get('label')}: {item.get('reason')}")
+    else:
+        lines.append("- нет")
+    lines.append("")
+    lines.append("Ограничения:")
+    lines.append("- " + _limits_line(limits))
+    if limits.get("stop"):
+        lines.append("- Достигнут предел лимита: обзор частичный.")
+    lines.append("")
+    lines.append("Выводы:")
+    lines.append(conclusion or "Выводы не сформированы: требуется проверка оператором.")
+    return "\n".join(lines)
+
+
+def analysis_task_text(observations: list[str]) -> str:
+    """Задание ИИ: только короткие сводки наблюдений без текста страниц (MES-D221)."""
+    rows = "\n".join(f"- {item}" for item in observations if item)
+    return (
+        "Ниже перечислены подтверждённые изменения на страницах конкурентов. "
+        "Сформулируй не более трёх коротких выводов для маркетинговых решений, "
+        "только на основании списка, без предположений и без персональных данных.\n"
+        f"{rows}"
+    )
