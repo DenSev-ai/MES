@@ -23,9 +23,11 @@
   <h2>{{ active["name"] }} · аналитика цикла</h2>
   <p class="muted">Показатели — число событий за выбранный период; неделя считается с понедельника по воскресенье по Москве (MES-D205). Персональные данные в отчёт не включаются.</p>
   <form method="get" action="/analytics">
-    <label>С <input type="date" name="date_from" value="{{ values.date_from }}" data-hint="Начало периода отчёта. Пример: 2026-11-01."></label>
-    <label>По <input type="date" name="date_to" value="{{ values.date_to }}" data-hint="Окончание периода отчёта включительно. Пример: 2026-11-30."></label>
-    <button type="submit">Показать</button>
+    <div class="row">
+      <label>С <input type="date" name="date_from" value="{{ values.date_from }}" data-hint="Начало периода отчёта включительно. Пример: 2026-11-01." required></label>
+      <label>По <input type="date" name="date_to" value="{{ values.date_to }}" data-hint="Окончание периода отчёта включительно. Пример: 2026-11-30." required></label>
+      <button type="submit">Показать</button>
+    </div>
   </form>
   {% if report %}
   <p class="muted">Период: {{ report.period.start }} — {{ report.period.end }} (недель: {{ report.period.weeks }}). Дата расчёта: {{ report.calculated_at|replace("T", " ")|truncate(16, True, "") }}.</p>
@@ -189,7 +191,7 @@
     <form method="post" action="/analytics/launch">
       {{ csrf_field(request) }}
       <label>Дата ограниченного запуска
-        <input type="date" name="launch_date" value="{{ values.launch_date }}" data-hint="Дата начала ограниченного запуска MVP. От неё считаются два полных календарных месяца до оценки цели. Пример: 2026-12-01.">
+        <input type="date" name="launch_date" value="{{ values.launch_date }}" data-hint="Дата начала ограниченного запуска MVP. От неё считаются два полных календарных месяца до оценки цели. Пример: 2026-12-01." required>
       </label>
       <button type="submit">Зафиксировать дату</button>
     </form>

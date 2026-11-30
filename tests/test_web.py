@@ -85,6 +85,10 @@ def test_analytics_page_is_reachable(client: TestClient):
     page = client.get("/analytics")
     assert page.status_code == 200
     assert "Аналитика" in page.text
+    # Обязательные поля периода размечены так же, как на остальных формах (MES-D202).
+    assert 'name="date_from"' in page.text
+    assert "data-hint" in page.text
+    assert "required" in page.text
 
 
 def test_backup_and_restore_check_via_interface(client: TestClient):
