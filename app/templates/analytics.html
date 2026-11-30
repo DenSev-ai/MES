@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% block title %}MES — аналитика{% endblock %}
+{% block content %}
+{% set messages = {
+  "sources_saved": "Перечень источников сохранён.",
+  "launch_saved": "Дата ограниченного запуска зафиксирована.",
+  "launch_future": "Дата запуска не может быть в будущем.",
+  "launch_invalid": "Укажите дату запуска в формате ГГГГ-ММ-ДД.",
+  "check_saved": "Сверка показателя успеха сохранена.",
+  "check_unavailable": "Сверка недоступна: не заданы цели или дата запуска.",
+  "business_required": "Сначала создайте или выберите бизнес."
+} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+{% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+
+{% if not active %}
+<section class="card">
+  <h2>Аналитика</h2>
+  <p>Активный бизнес не выбран. Создайте или выберите бизнес на <a href="/">главной странице</a>.</p>
+</section>
+{% else %}
+<section class="card">
+  <h2>{{ active["name"] }} · аналитика цикла</h2>
+  <p class="muted">Показатели — число событий за выбранный период; неделя считается с понедельника по воскресенье по Москве (MES-D205). Персональные данные в отчёт не включаются.</p>
+  <form method="get" action="/analytics">
+    <div class="row">
+      <label>С <input type="date" name="date_from" value="{{ values.date_from }}" data-hint="Начало периода отчёта включительно. Пример: 2026-11-01." required></label>
+      <label>По <input type="date" name="date_to" value="{{ values.date_to }}" data-hint="Окончание периода отчёта включительно. Пример: 2026-11-30." required></label>
+      <button type="submit">Показать</button>
+    </div>
+  </form>
+  {% if report %}
+  <p class="muted">Период: {{ report.period.start }} — {{ report.period.end }} (недель: {{ report.period.weeks }}). Дата расчёта: {{ report.calculated_at|replace("T", " ")|truncate(16, True, "") }}.</p>
+  {% endif %}
+</section>
+
+{% if report %}
+<section class="grid">
+  {% for key, label, value in report.metrics %}
+  <div class="card">
+    <h2>{{ label }}</h2>
+    <p><strong>{{ value }}</strong></p>
+  </div>
+  {% endfor %}
+</section>
+
+{% if report.completeness.notes %}
+<section class="card">
+  <h2>Полнота данных</h2>
+  <ul>
+    {% for note in report.completeness.notes %}<li>{{ note }}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="grid">
+  <div class="card">
+    <h2>Источники обращений</h2>
+    {% if report.by_source %}
+    <table>
+      <thead><tr><th>Источник</th><th>Обращений</th></tr></thead>
+      <tbody>
+      {% for item in report.by_source %}
+        <tr><td>{{ item.source }}</td><td>{{ item.count }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>Обращений за период нет.</p>
+    {% endif %}
+    <p class="muted">Показываются только источники из согласованного перечня; остальные объединены как «другое или не указано» (MES-D208).</p>
+  </div>
+  <div class="card">
+    <h2>Загрузка групп</h2>
+    {% if report.load.overview.average_fill_pct is not none %}
+      <p>Средняя заполненность: <strong>{{ report.load.overview.average_fill_pct }} %</strong></p>
+      <p class="muted">По {{ report.load.overview.known_groups }} из {{ report.load.overview.total_groups }} групп; группы «не сообщено» в расчёт не входят.</p>
+    {% else %}
+      <p>Средняя заполненность не рассчитана: нет групп с достоверными данными.</p>
+    {% endif %}
+    <p>Свободных мест (известных): <strong>{{ report.load.overview.free_total }}</strong></p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Показатели по группам</h2>
+  {% if report.groups %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Группа</th><th>Показатели за период</th></tr></thead>
+    <tbody>
+    {% for group in report.groups %}
+      <tr>
+        <td>{{ group.label }}</td>
+        <td>{% for label, value in group.metrics %}{{ label }}: {{ value }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Событий по группам за период нет.</p>
+  {% endif %}
+  <p class="muted">Событие относится к группе, действовавшей в момент события; смена группы фиксируется в истории обращения (MES-D207).</p>
+</section>
+
+<section class="card">
+  <h2>По неделям</h2>
+  {% if report.weeks %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Неделя</th><th>Показатели</th></tr></thead>
+    <tbody>
+    {% for week in report.weeks %}
+      <tr>
+        <td>{{ week.start }} — {{ week.end }}</td>
+        <td>{% for label, value in week.metrics %}{{ label }}: {{ value }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Данных за недели периода нет.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Фактическая загрузка</h2>
+  {% if report.load.groups %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Группа</th><th>Вместимость</th><th>Занято</th><th>Свободно</th><th>Данные</th><th></th></tr></thead>
+    <tbody>
+    {% for group in report.load.groups %}
+      <tr>
+        <td>{{ group.label }}</td>
+        <td>{{ group.capacity if group.capacity is not none else "—" }}</td>
+        <td>{{ group.enrolled if group.enrolled is not none else "—" }}</td>
+        <td>{{ group.free_seats if group.free_seats is not none else "—" }}</td>
+        <td>{{ "достоверные" if group.data_state == "actual" else "не сообщено" }}</td>
+        <td><a href="/groups/{{ group.id }}">Изменить</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Групп в учёте нет. <a href="/groups/new">Добавьте группу</a>.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Показатель успеха (MES-D107)</h2>
+  {% if not success.configured %}
+    <p>Цели показателя не заданы: он ведётся для бизнеса «БАБА-КЛАВА», для других бизнесов цели согласуются отдельно (MES-D209).</p>
+  {% else %}
+    <p>Статус: <strong>{{ success.overall_label }}</strong></p>
+    {% if success.launch_date %}
+      <p class="muted">Дата запуска: {{ success.launch_date }}; два полных календарных месяца: {{ success.evaluation_start }} — {{ success.deadline }}.</p>
+    {% else %}
+      <p class="muted">Дата ограниченного запуска не задана: срок оценки не рассчитывается, результат не признаётся (MES-D209).</p>
+    {% endif %}
+    <div class="table-scroll"><table>
+      <thead><tr><th>Цель</th><th>База</th><th>Текущее</th><th>Прирост</th><th>Цель</th><th>Остаток</th><th>Статус</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Занятые места, кроме китайского языка</td>
+          <td>{{ success.baseline_seats if success.baseline_seats is not none else "—" }}{% if success.baseline_known_capacity %} из {{ success.baseline_known_capacity }}{% endif %}</td>
+          <td>{{ success.current_seats if success.current_seats is not none else "нет данных" }}</td>
+          <td>{{ success.gain if success.gain is not none else "—" }}</td>
+          <td>{{ success.target_seats }}</td>
+          <td>{{ success.remaining if success.remaining is not none else "—" }}</td>
+          <td>{{ success.seats_label }}</td>
+        </tr>
+        <tr>
+          <td>Заполнение групп китайского языка</td>
+          <td>—</td>
+          <td>{% if success.chinese_pct is not none %}{{ success.chinese_pct }} %{% else %}нет данных{% endif %}</td>
+          <td>{% if success.chinese_enrolled is not none %}{{ success.chinese_enrolled }}{% else %}—{% endif %}</td>
+          <td>{{ success.target_pct }} %</td>
+          <td>{% if success.chinese_capacity %}{{ success.chinese_capacity }} мест{% else %}вместимость не сообщена{% endif %}</td>
+          <td>{{ success.chinese_label }}</td>
+        </tr>
+      </tbody>
+    </table></div>
+    {% if success.baseline_snapshot_capacity is not none and success.baseline_snapshot_capacity != success.baseline_known_capacity %}
+    <p class="muted">Базовый снимок в MES содержит {{ success.baseline_snapshot_capacity }} известных мест; для показателя MES-D107 действует база 33 из 67 известных мест (MES-D107, MES-D209).</p>
+    {% endif %}
+    {% if success.group_notes %}
+    <div class="banner" role="status">
+      Требуют уточнения:
+      <ul>{% for note in success.group_notes %}<li>{{ note }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if success.target_business %}
+    <form method="post" action="/analytics/launch">
+      {{ csrf_field(request) }}
+      <label>Дата ограниченного запуска
+        <input type="date" name="launch_date" value="{{ values.launch_date }}" data-hint="Дата начала ограниченного запуска MVP. От неё считаются два полных календарных месяца до оценки цели. Пример: 2026-12-01." required>
+      </label>
+      <button type="submit">Зафиксировать дату</button>
+    </form>
+    {% endif %}
+    {% if checks %}
+    <div class="table-scroll"><table>
+      <thead><tr><th>Месяц</th><th>Статус</th><th>Занято</th><th>Прирост</th><th>Китайские группы</th><th>Отметка</th></tr></thead>
+      <tbody>
+      {% for check in checks %}
+        <tr>
+          <td>{{ check.period_start }}</td>
+          <td>{{ statuses.get(check.snapshot.overall, check.snapshot.overall or "—") }}</td>
+          <td>{{ check.snapshot.current_seats if check.snapshot.current_seats is not none else "—" }}</td>
+          <td>{{ check.snapshot.gain if check.snapshot.gain is not none else "—" }}</td>
+          <td>{% if check.snapshot.chinese_pct is not none %}{{ check.snapshot.chinese_pct }} %{% else %}нет данных{% endif %}</td>
+          <td>{% if check.snapshot.manual %}по запросу{% elif check.snapshot.catch_up %}догоняющий запуск{% else %}по сроку{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+    <form method="post" action="/analytics/check">
+      {{ csrf_field(request) }}
+      <button type="submit">Сформировать сверку за этот месяц</button>
+    </form>
+  {% endif %}
+  <p class="muted">Без подтверждённой вместимости китайских групп заполнение показывается как «нет данных» и цель не признаётся выполненной (MES-D107).</p>
+</section>
+
+<section class="card">
+  <h2>Источники для отчёта</h2>
+  <p class="muted">Перечень согласует оператор. Источники вне перечня объединяются в отчёте как «другое или не указано» (MES-D208).</p>
+  <form method="post" action="/analytics/sources">
+    {{ csrf_field(request) }}
+    <label>Источники, по одному в строке
+      <textarea name="sources" rows="5" data-hint="Список источников обращения для аналитики, каждый с новой строки. Пример: Страница клуба во ВКонтакте; Сайт клуба.">{{ sources|join("\n") }}</textarea>
+    </label>
+    <button type="submit">Сохранить перечень</button>
+  </form>
+  {% if suggested and not sources %}
+  <p class="muted">Подсказка из текущих карточек: {{ suggested|join("; ") }}.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

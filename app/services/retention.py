@@ -14,6 +14,8 @@ import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
+from ..domain.analytics import attribute_events
+from ..domain.periods import week_bounds as _week_bounds
 from ..infra.clock import MSK, Clock
 from ..infra.db import fetch_all, transaction
 from ..infra.logging import Journal
@@ -37,9 +39,7 @@ def _parse_ts(value: object) -> datetime | None:
 
 def week_bounds(moment: datetime) -> tuple[str, str]:
     """Границы недели по Москве: понедельник и воскресенье в ISO-датах."""
-    day = moment.astimezone(MSK).date()
-    monday = day - timedelta(days=day.weekday())
-    return monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+    return _week_bounds(moment.astimezone(MSK).date())
 
 
 def _week_end_utc(period_end: str) -> datetime:
@@ -139,11 +139,14 @@ def store_weekly_aggregates(
     placeholders = ",".join("?" * len(inquiry_ids))
     events = fetch_all(
         conn,
-        "SELECT type, occurred_at FROM inquiry_event"
-        f" WHERE inquiry_id IN ({placeholders}) AND type IN ('trial_done','enrolled')",
+        "SELECT e.id AS event_id, e.inquiry_id, e.type, e.occurred_at, e.from_group_id,"
+        " e.to_group_id, i.group_id, i.source FROM inquiry_event e"
+        " JOIN inquiry i ON i.id = e.inquiry_id"
+        f" WHERE e.inquiry_id IN ({placeholders})",
         inquiry_ids,
     )
     buckets: dict[tuple[str, str], dict[str, int]] = {}
+    group_buckets: dict[tuple[str, str], dict[tuple[str, int | None], int]] = {}
 
     def bucket(moment: datetime) -> dict[str, int]:
         return buckets.setdefault(week_bounds(moment), {})
@@ -153,16 +156,39 @@ def store_weekly_aggregates(
         if created is None:
             continue
         item = bucket(created)
+        item["inquiries"] = item.get("inquiries", 0) + 1
         key = f"source:{_source_label(row['source'])}"
         item[key] = item.get(key, 0) + 1
 
+    records: list[dict[str, object]] = []
     for row in events:
         moment = _parse_ts(row["occurred_at"])
         if moment is None:
             continue
-        item = bucket(moment)
-        key = "trials_done" if row["type"] == "trial_done" else "enrollments"
-        item[key] = item.get(key, 0) + 1
+        records.append(
+            {
+                "event_id": int(row["event_id"]),
+                "inquiry_id": int(row["inquiry_id"]),
+                "type": str(row["type"]),
+                "occurred_at": moment,
+                "from_group_id": row["from_group_id"],
+                "to_group_id": row["to_group_id"],
+                "group_id": row["group_id"],
+                "source": row["source"],
+            }
+        )
+    for record in attribute_events(records):
+        moment = record["occurred_at"]
+        week = week_bounds(moment)  # type: ignore[arg-type]
+        item = buckets.setdefault(week, {})
+        metric = str(record["metric"])
+        if metric != "inquiries":
+            # Обращения считаются по дате поступления карточки, а не по событию «created».
+            item[metric] = item.get(metric, 0) + 1
+        group_id = record.get("group_id")
+        gkey = (metric, None if group_id is None else int(group_id))
+        group_bucket = group_buckets.setdefault(week, {})
+        group_bucket[gkey] = group_bucket.get(gkey, 0) + 1
 
     groups = fetch_all(
         conn,
@@ -178,6 +204,22 @@ def store_weekly_aggregates(
                               "inquiries_by_source", {"source": key[7:]}, value, now_iso)
             else:
                 _upsert_count(conn, business_id, period_start, period_end, key, {}, value, now_iso)
+
+        for (metric, group_id), value in sorted(
+            group_buckets.get((period_start, period_end), {}).items(),
+            key=lambda pair: (pair[0][0], -1 if pair[0][1] is None else pair[0][1]),
+        ):
+            dimension = (
+                {"group_id": group_id} if group_id is not None else {"group_unknown": True}
+            )
+            _upsert_count(
+                conn, business_id, period_start, period_end,
+                f"{metric}_by_group", dimension, value, now_iso,
+            )
+        # Маркер: неделя содержит расширенный состав итогов (MES-D206).
+        _upsert_snapshot(
+            conn, business_id, period_start, period_end, "analytics_version", {}, 1, now_iso
+        )
 
         limit = _week_end_utc(period_end)
         chinese_enrolled: int | None = None

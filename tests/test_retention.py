@@ -1,4 +1,4 @@
-"""T-FR09: сроки хранения, уничтожение по категориям и недельные итоги (MES-D143)."""
+"""T-FR09: сроки хранения, уничтожение по категориям и недельные итоги (MES-D143, MES-D206)."""
 
 from datetime import datetime, timedelta
 
@@ -153,11 +153,21 @@ def test_weekly_aggregates_are_saved_before_deletion(conn, journal, clock, setti
     rows = _aggregate_rows(conn, business_id)
     metrics = {row["metric"] for row in rows}
     assert metrics == {
-        "inquiries_by_source", "trials_done", "enrollments",
+        "analytics_version", "inquiries", "inquiries_by_source",
+        "trials_done", "enrollments", "refusals",
+        "inquiries_by_group", "trials_done_by_group",
+        "enrollments_by_group", "refusals_by_group",
         "occupancy_enrolled", "occupancy_capacity",
         "chinese_enrolled", "chinese_capacity",
     }
     values = {(row["metric"], row["dimension_json"]): row["value"] for row in rows}
+    assert values[("inquiries", "{}")] == 2
+    assert values[("refusals", "{}")] == 1
+    assert values[("analytics_version", "{}")] == 1
+    assert values[("inquiries_by_group", '{"group_id": 1}')] == 2
+    assert values[("trials_done_by_group", '{"group_id": 1}')] == 1
+    assert values[("enrollments_by_group", '{"group_id": 1}')] == 1
+    assert values[("refusals_by_group", '{"group_id": 1}')] == 1
     assert values[("inquiries_by_source", '{"source": "Тестовый источник"}')] == 1
     assert values[("inquiries_by_source", '{"source": "Тестовый источник 2"}')] == 1
     assert values[("trials_done", "{}")] == 1

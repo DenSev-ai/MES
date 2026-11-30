@@ -92,6 +92,31 @@ def get_setting(conn: sqlite3.Connection, key: str, default: Any = None) -> Any:
     return default if row is None else row["value"]
 
 
+def get_business_setting(
+    conn: sqlite3.Connection, business_id: int, key: str, default: Any = None
+) -> Any:
+    """Настройка конкретного бизнеса (business_id > 0); данные не смешиваются."""
+    row = fetch_one(
+        conn,
+        "SELECT value FROM setting WHERE business_id = ? AND key = ?",
+        (int(business_id), key),
+    )
+    return default if row is None else row["value"]
+
+
+def set_business_setting(
+    conn: sqlite3.Connection, business_id: int, key: str, value: str, now_iso: str
+) -> None:
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO setting (business_id, key, value, updated_at) VALUES (?,?,?,?)"
+            " ON CONFLICT(business_id, key) DO UPDATE SET value = excluded.value,"
+            " updated_at = excluded.updated_at",
+            (int(business_id), key, value, now_iso),
+        )
+
+
+
 def set_setting(conn: sqlite3.Connection, key: str, value: str, now_iso: str) -> None:
     with transaction(conn):
         conn.execute(
