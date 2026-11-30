@@ -7,13 +7,16 @@
   {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/materials{% if material %}/{{ material.id }}{% endif %}">
     {{ csrf_field(request) }}
-    <label>Название <input name="title" maxlength="200" value="{{ values.title }}" required></label>
+    <label>Название <input name="title" maxlength="200" data-hint="Короткое название материала для списка и карточки. Пример: Набор в группу «Подготовка к школе»." value="{{ values.title }}" required></label>
     <label>Канал <input name="channel" maxlength="120" value="{{ values.channel }}" placeholder="Например, официальная страница клуба"></label>
-    <p class="muted">Канал нужен для проверки действующего пакета согласования. Одно размещение — один канал.</p>
-    <label>Текст материала <textarea name="content" rows="12" required>{{ values.content }}</textarea></label>
+    <p class="muted">Канал нужен для проверки действующего разрешения. Одно размещение — один канал.</p>
+    <label>Текст материала <textarea name="content" rows="12" data-hint="Текст, который пойдёт в публикацию. Черновик можно править; правка утверждённого материала возвращает его в черновик. Пример: Открыт набор в группу «Подготовка к школе» для детей 6 лет." required>{{ values.content }}</textarea></label>
     <p class="muted">Черновик создаётся без подтверждения (FR-05). Правка утверждённого или использованного материала возвращает его в черновик.</p>
+    <label class="checkbox"><input type="checkbox" name="ai_generated" value="1"{% if values.ai_generated %} checked{% endif %}> Создано с применением ИИ</label>
+    <p class="muted">При генерации текста в карточке материала признак и модель записываются автоматически (MES-D081).</p>
     <button type="submit">Сохранить</button>
     <a href="/materials">Назад к материалам</a>
   </form>
+  <p class="muted">Текст от ИИ готовится в карточке материала кнопкой «Сгенерировать текст через ИИ».</p>
 </section>
 {% endblock %}

@@ -17,7 +17,9 @@ from .infra.db import connect
 from .infra.logging import Journal
 from .infra.migrate import apply_migrations
 from .scheduler import build_scheduler, catch_up
+from .services.ai import ensure_key_import
 from .services.backup import cleanup_verify_temp, pre_migration_backup
+from .web.ai import router as ai_router
 from .web.consent import router as consent_router
 from .web.groups import router as groups_router
 from .web.inquiries import router as inquiries_router
@@ -45,6 +47,12 @@ async def lifespan(app: FastAPI):
             journal.tech("info", "MOD-SETTINGS", "schema.migrated",
                          f"Применены миграции: {', '.join(applied)}")
         cleanup_verify_temp(settings, journal)
+        if ensure_key_import(settings):
+            journal.tech(
+                "info", "MOD-AI", "ai.key_imported",
+                "Ключ OpenRouter импортирован в защищённое хранилище; файл .env можно удалить",
+                {"storage": "secrets.bin"},
+            )
         executed = catch_up(conn, settings, journal, clock)
         if executed:
             journal.tech("info", "MOD-SETTINGS", "job.catch_up",
@@ -67,5 +75,8 @@ app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="stat
 app.include_router(router)
 app.include_router(groups_router)
 app.include_router(inquiries_router)
+# Порядок важен: /materials/generate должен обрабатываться маршрутом ИИ,
+# а не попадать в /materials/{material_id}.
+app.include_router(ai_router)
 app.include_router(materials_router)
 app.include_router(consent_router)

@@ -8,6 +8,8 @@
   "material_unchanged": "Изменений нет — повторная запись не выполнялась.",
   "material_approved": "Материал утверждён.",
   "material_archived": "Материал перенесён в архив.",
+  "ai_text_applied": "Текст ИИ вставлен в материал.",
+  "ai_text_applied_draft": "Текст ИИ вставлен; материал возвращён в черновик — утвердите его заново.",
   "publication_recorded": "Публикация отмечена: канал и дата записаны.",
   "material_not_found": "Материал не найден или недоступен для текущего бизнеса."
 } %}
@@ -23,6 +25,7 @@
   <div class="pre-text">{{ material.content }}</div>
   <p class="actions">
     <a href="/materials/{{ material.id }}/edit">Изменить</a>
+    <a href="/materials/{{ material.id }}/generate">Сгенерировать текст через ИИ</a>
     {% if material.status == "draft" %}
     <form method="post" action="/materials/{{ material.id }}/approve">
       {{ csrf_field(request) }}
@@ -60,17 +63,17 @@
 <section class="card">
   <h2>Передача во внешний канал</h2>
   {% if not material.channel %}
-  <p class="warn">Канал не указан: проверить действующий пакет невозможно.</p>
+  <p class="warn">Канал не указан: проверить действующее разрешение невозможно.</p>
   {% elif transfer and transfer.allowed %}
-  <p>Передача разрешена: действующий пакет №{{ transfer.package_id }} по каналу «{{ transfer.package_channel }}».</p>
+  <p>Передача разрешена: действующее разрешение №{{ transfer.package_id }} по каналу «{{ transfer.package_channel }}».</p>
   {% elif transfer %}
   <p class="warn">{{ transfer.reason }}</p>
-  <p class="muted">Материал без согласованного пакета во внешний канал не передаётся (FR-05). Пакет оформляется на <a href="/packages/new">отдельной странице</a>.</p>
+  <p class="muted">Материал без согласованного разрешения во внешний канал не передаётся (FR-05). Разрешение оформляется на <a href="/packages/new">отдельной странице</a>.</p>
   {% endif %}
 </section>
 
 <section class="card">
-  <h2>Пакеты, в которые входит материал</h2>
+  <h2>Разрешения, в которые входит материал</h2>
   {% if packages %}
   <div class="table-scroll"><table>
     <thead><tr><th>№</th><th>Канал</th><th>Период</th><th>Состояние</th><th>Платное</th><th></th></tr></thead>
@@ -88,7 +91,7 @@
     </tbody>
   </table></div>
   {% else %}
-  <p>Материал пока не входит ни в один пакет.</p>
+  <p>Материал пока не входит ни в одно разрешение.</p>
   {% endif %}
 </section>
 
@@ -98,18 +101,18 @@
   <p class="warn">{{ ads.reason }}</p>
   <p class="muted">Отметьте наличие согласия или подтвердите действие в разделе <a href="/consents">«Согласия и отметки»</a>. До этого запись о публикации блокируется (MES-D176–MES-D179).</p>
   {% endif %}
-  <p class="muted">Канал и дата обязательны. Запись фиксирует выполненное вручную действие и не заменяет пакет (MES-D134).</p>
+  <p class="muted">Канал и дата обязательны. Запись фиксирует выполненное вручную действие и не заменяет разрешение (MES-D134).</p>
   <form method="post" action="/materials/{{ material.id }}/publications">
     {{ csrf_field(request) }}
-    <label>Канал <input name="channel" maxlength="120" value="{{ values.channel or material.channel or '' }}" required></label>
-    <label>Дата публикации <input type="date" name="published_on" value="{{ values.published_on or today }}" required></label>
+    <label>Канал <input name="channel" maxlength="120" data-hint="Канал, где материал размещён. Должен совпадать с каналом разрешения, иначе передача блокируется. Пример: Официальная страница клуба." value="{{ values.channel or material.channel or '' }}" required></label>
+    <label>Дата публикации <input type="date" name="published_on" data-hint="Дата фактического размещения. Без записи публикация считается неподтверждённой и не попадает в аналитику. Пример: 29.11.2026." value="{{ values.published_on or today }}" required></label>
     <label>Время (необязательно) <input type="time" name="published_time" value="{{ values.published_time }}"></label>
     <label>Примечание <input name="note" maxlength="200" value="{{ values.note }}"></label>
     <button type="submit">Отметить публикацию</button>
   </form>
   {% if publications %}
   <div class="table-scroll"><table>
-    <thead><tr><th>Дата</th><th>Время</th><th>Канал</th><th>Пакет</th><th>Примечание</th></tr></thead>
+    <thead><tr><th>Дата</th><th>Время</th><th>Канал</th><th>Разрешение</th><th>Примечание</th></tr></thead>
     <tbody>
       {% for item in publications %}
       <tr>

@@ -34,6 +34,22 @@ def _env_path(name: str, default: Path) -> Path:
     return Path(raw).expanduser().resolve() if raw else default.resolve()
 
 
+def _env_str(name: str, default: str) -> str:
+    raw = (os.environ.get(name) or "").strip()
+    return raw or default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw.replace(",", "."))
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
 @dataclass(frozen=True)
 class Settings:
     """Настройки запуска и путей. Не содержит секретов."""
@@ -45,6 +61,9 @@ class Settings:
     db_filename: str = "mes.sqlite3"
     storage_limit_mb: int = 2048
     log_level: str = "info"
+    ai_model: str = _env_str("MES_AI_MODEL", "deepseek/deepseek-v4.1-flash-1017")
+    ai_base_url: str = _env_str("MES_AI_BASE_URL", "https://openrouter.ai/api/v1")
+    ai_monthly_limit_usd: float = _env_float("MES_AI_MONTHLY_LIMIT_USD", 3.0)
 
     @property
     def data_dir(self) -> Path:

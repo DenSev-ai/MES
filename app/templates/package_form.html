@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% block title %}MES — новый пакет согласования{% endblock %}
+{% block title %}MES — новое разрешение{% endblock %}
 {% block content %}
 <section class="card narrow">
-  <h2>Новый пакет согласования</h2>
+  <h2>Новое разрешение</h2>
   {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/packages">
     {{ csrf_field(request) }}
-    <label>Канал <input name="channel" maxlength="120" value="{{ values.channel }}" required></label>
-    <p class="muted">Пакет действует только для одного канала; передача по другому каналу блокируется.</p>
+    <label>Канал <input name="channel" maxlength="120" data-hint="Один канал, на который выдаётся разрешение. Передача по другому каналу блокируется. Пример: Официальная страница клуба." value="{{ values.channel }}" required></label>
+    <p class="muted">Разрешение действует только для одного канала; передача по другому каналу блокируется.</p>
     <label>Целевая аудитория <input name="audience" maxlength="200" value="{{ values.audience }}"></label>
     <label>Продвигаемая группа
       <select name="target_group_id">
@@ -19,8 +19,8 @@
         {% endfor %}
       </select>
     </label>
-    <label>Дата начала <input type="date" name="period_start" value="{{ values.period_start or today }}" required></label>
-    <label>Дата окончания <input type="date" name="period_end" value="{{ values.period_end }}" required></label>
+    <label>Дата начала <input type="date" name="period_start" data-hint="С какого дня разрешение действует. До этой даты передача блокируется. Пример: 01.12.2026." value="{{ values.period_start or today }}" required></label>
+    <label>Дата окончания <input type="date" name="period_end" data-hint="По какой день включительно действует разрешение. После него действие блокируется; продление — только новым разрешением. Пример: 14.12.2026." value="{{ values.period_end }}" required></label>
     <p class="muted">Период размещения задаёт срок действия разрешения; продление автоматически не выполняется.</p>
     <label class="checkbox"><input type="checkbox" name="paid_placement" value="1"{% if values.paid_placement %} checked{% endif %}> Платное размещение</label>
     <p class="muted">Платное размещение запрещено без отдельного предварительного согласования (MES-D080).</p>
@@ -34,8 +34,8 @@
         <p class="muted">Утверждённых материалов нет. Сначала <a href="/materials">создайте и утвердите материал</a>.</p>
       {% endif %}
     </fieldset>
-    <button type="submit">Сохранить черновик пакета</button>
-    <a href="/packages">Назад к пакетам</a>
+    <button type="submit">Сохранить черновик разрешения</button>
+    <a href="/packages">Назад к разрешениям</a>
   </form>
 </section>
 {% endblock %}

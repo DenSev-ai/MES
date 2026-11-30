@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}MES — пакеты согласования{% endblock %}
+{% block title %}MES — разрешения на публикацию{% endblock %}
 {% block content %}
 {% set messages = {
-  "package_not_found": "Пакет не найден или недоступен для текущего бизнеса.",
+  "package_not_found": "Разрешение не найдено или недоступно для текущего бизнеса.",
   "business_required": "Сначала создайте или выберите бизнес."
 } %}
 {% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
 
 {% if not active %}
 <section class="card">
-  <h2>Пакеты согласования</h2>
+  <h2>Разрешения на публикацию</h2>
   <p>Активный бизнес не выбран. Создайте или выберите бизнес на <a href="/">главной странице</a>.</p>
 </section>
 {% else %}
 <section class="card">
-  <h2>{{ active["name"] }} · пакеты согласования</h2>
-  <p class="muted">Пакет действует только в указанных пределах: один канал, состав материалов, период. Автоматическое продление не выполняется; после срока или отзыва оставшиеся внешние действия не выполняются (MES-D046, MES-D047).</p>
+  <h2>{{ active["name"] }} · разрешения на публикацию</h2>
+  <p class="muted">Разрешение действует только в указанных пределах: один канал, состав материалов, период. Автоматическое продление не выполняется; после срока или отзыва оставшиеся внешние действия не выполняются (MES-D046, MES-D047).</p>
   <p class="actions">
-    <a href="/packages/new">Новый пакет</a>
+    <a href="/packages/new">Новое разрешение</a>
     <a href="/materials">Материалы</a>
   </p>
 </section>
@@ -31,7 +31,7 @@
 {% endif %}
 
 <section class="card">
-  <h2>Пакеты</h2>
+  <h2>Разрешения</h2>
   {% if packages %}
   <div class="table-scroll"><table>
     <thead><tr><th>№</th><th>Канал</th><th>Период</th><th>Материалов</th><th>Состояние</th><th>Платное размещение</th><th></th></tr></thead>
@@ -58,7 +58,7 @@
     </tbody>
   </table></div>
   {% else %}
-  <p>Пакетов ещё нет. <a href="/packages/new">Оформите первый пакет</a>.</p>
+  <p>Разрешений ещё нет. <a href="/packages/new">Оформите первое разрешение</a>.</p>
   {% endif %}
 </section>
 {% endif %}

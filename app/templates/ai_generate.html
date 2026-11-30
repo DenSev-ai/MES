@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}MES — генерация текста{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{{ "Материал: " ~ (material.title or ("Материал №" ~ material.id)) if material else "Генерация текста" }}</h2>
+  <p class="muted">
+    Сервис: {{ provider }} · модель: {{ model }} · лимит {{ "%.2f"|format(limit) }} $/мес ·
+    израсходовано {{ "%.2f"|format(budget.spent_usd) }} $
+    {% if not has_key %}<span class="warn">· ключ не задан</span>{% endif %}
+  </p>
+  {% if budget.warning %}<p class="warn">{{ budget.reason }}</p>{% endif %}
+  {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+</section>
+
+{% if mode == "form" %}
+<section class="card narrow">
+  <h2>Задание для ИИ</h2>
+  <p class="muted">Передаётся только текст задания. Телефоны, email и номера карт заменяются токенами до отправки (MES-D133); текст запроса и ответ не сохраняются (MES-D194).</p>
+  <form method="post" action="{{ action }}">
+    {{ csrf_field(request) }}
+    <label>Что подготовить <textarea name="task" rows="8" data-hint="Задание для ИИ: что и о чём написать. Без персональных данных: телефоны и почта заменяются автоматически, адреса и школы блокируют отправку. Пример: Подготовь короткий текст о наборе в группу, без гарантий результата." required placeholder="Например: подготовь текст для страницы клуба о наборе в группу, без гарантий результата">{{ task }}</textarea></label>
+    <button type="submit"{% if not has_key %} disabled{% endif %}>Сгенерировать текст</button>
+    {% if material %}<a href="/materials/{{ material.id }}">Назад к материалу</a>{% else %}<a href="/materials">Назад к материалам</a>{% endif %}
+  </form>
+  {% if not has_key %}
+  <p class="warn">Ключ OpenRouter не задан. Впишите `OPENROUTER_API_KEY` в `.env` рядом с проектом и перезапустите MES: ключ импортируется в защищённое хранилище, после чего `.env` можно удалить (MES-D102).</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if mode == "warning" %}
+<section class="card narrow">
+  <h2>Передача остановлена</h2>
+  <p class="warn">{{ error }}</p>
+  <p>Внешний сервис: <strong>{{ provider }}</strong>, модель <strong>{{ model }}</strong>.</p>
+  <p>Причина остановки: в задании найдено {% for rule in rules %}{{ rule }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  {% if fragments %}
+  <p>Фрагмент, вызвавший остановку:</p>
+  <div class="pre-text">{% for fragment in fragments %}… {{ fragment }} …{% if not loop.last %}<br>{% endif %}{% endfor %}</div>
+  <p class="muted">Фрагмент показан только в этом сообщении, не сохраняется в истории, журналах и базе и исчезнет после обновления страницы (MES-D186, MES-D187).</p>
+  {% endif %}
+  <p>Последствия передачи: текст задания уйдёт во внешний ИИ-сервис. Если в нём есть персональные данные, передача нарушает ограничения обработки (MES-D181, MES-D190).</p>
+  <form method="post" action="{{ action }}">
+    {{ csrf_field(request) }}
+    <label>Исправьте задание <textarea name="task" rows="6">{{ task }}</textarea></label>
+    <button type="submit">Проверить снова</button>
+  </form>
+  <form method="post" action="{{ action }}">
+    {{ csrf_field(request) }}
+    <input type="hidden" name="task" value="{{ task }}">
+    <input type="hidden" name="confirm" value="1">
+    <p class="muted">Разрешение действует только для этого вызова и не записывается в журнал (MES-D182, MES-D183).</p>
+    <button type="submit">Продолжить и передать данные</button>
+  </form>
+  <a href="/materials/{{ material.id }}">Отказаться и вернуться к материалу</a>
+</section>
+{% endif %}
+
+{% if mode == "error" %}
+<section class="card narrow">
+  <h2>Генерация не выполнена</h2>
+  <p class="warn">{{ error }}</p>
+  <form method="post" action="{{ action }}">
+    {{ csrf_field(request) }}
+    <label>Задание <textarea name="task" rows="6">{{ task }}</textarea></label>
+    <button type="submit">Повторить вручную</button>
+  </form>
+  <p class="muted">При ответе 403 автоматические повторы не выполняются (MES-D132).</p>
+  {% if material %}<a href="/materials/{{ material.id }}">Назад к материалу</a>{% else %}<a href="/materials">Назад к материалам</a>{% endif %}
+</section>
+{% endif %}
+
+{% if mode == "result" and result %}
+<section class="card">
+  <h2>Проверьте ответ и подтвердите вставку</h2>
+  <p class="muted">
+    {{ provider }} · {{ result.model }} · токенов: {{ result.tokens_in or "—" }} / {{ result.tokens_out or "—" }} ·
+    стоимость: {{ "%.4f"|format(result.cost_usd) if result.cost_usd is not none else "не сообщена" }} $
+  </p>
+  {% if budget.warning %}<p class="warn">{{ budget.reason }}</p>{% endif %}
+  <form method="post" action="/materials/{{ material.id }}/apply">
+    {{ csrf_field(request) }}
+    <input type="hidden" name="model" value="{{ result.model }}">
+    <label>Текст для материала (можно поправить перед вставкой)
+      <textarea name="text" rows="12">{{ result.text }}</textarea>
+    </label>
+    <button type="submit">Ок, вставить в материал</button>
+    <a href="/materials/{{ material.id }}">Отмена</a>
+  </form>
+  <p class="muted">В материал попадёт только этот текст после нажатия «Ок»; текст задания не сохраняется, отдельного журнала ответов нет (MES-D194, MES-D201).</p>
+</section>
+{% endif %}
+{% endblock %}

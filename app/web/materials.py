@@ -1,7 +1,7 @@
-"""Маршруты этапа 4: материалы, пакеты согласования и ручные публикации (FR-05).
+"""Маршруты этапа 4: материалы, разрешения и ручные публикации (FR-05).
 
 Черновик создаётся без подтверждения. Передача во внешний канал требует
-действующего пакета по этому каналу, платное размещение — отдельного
+действующего разрешения по этому каналу, платное размещение — отдельного
 предварительного согласования (MES-D080, MES-D134).
 """
 
@@ -66,11 +66,12 @@ def get_clock() -> Clock:
 
 def _material_values(material: sqlite3.Row | None = None) -> dict[str, Any]:
     if material is None:
-        return {"title": "", "channel": "", "content": ""}
+        return {"title": "", "channel": "", "content": "", "ai_generated": False}
     return {
         "title": material["title"] or "",
         "channel": material["channel"] or "",
         "content": material["content"] or "",
+        "ai_generated": bool(material["ai_generated"]),
     }
 
 
@@ -151,6 +152,7 @@ async def create_material_route(
     business_id = int(active["id"])
     data = await parse_form(request)
     values = {key: data.get(key, "") for key in ("title", "channel", "content")}
+    values["ai_generated"] = data.get("ai_generated") == "1"
     try:
         material_id = create_material(
             conn,
@@ -159,6 +161,7 @@ async def create_material_route(
             content=values["content"],
             channel=values["channel"],
             now_iso=current_clock.now_iso(),
+            ai_generated=values["ai_generated"],
         )
     except MaterialError as exc:
         return _material_form(request, active, values=values, error=str(exc), status_code=400)
@@ -267,6 +270,7 @@ async def update_material_route(
     business_id = int(active["id"])
     data = await parse_form(request)
     values = {key: data.get(key, "") for key in ("title", "channel", "content")}
+    values["ai_generated"] = data.get("ai_generated") == "1"
     try:
         material = get_material(conn, business_id, material_id)
     except PermissionError:
@@ -280,6 +284,8 @@ async def update_material_route(
             content=values["content"],
             channel=values["channel"],
             now_iso=current_clock.now_iso(),
+            ai_generated=values["ai_generated"],
+            ai_model=material["ai_model"] or "",
         )
     except MaterialError as exc:
         return _material_form(
@@ -549,7 +555,7 @@ async def create_package_route(
         business_id=business_id,
     )
     journal.tech(
-        "info", "MOD-APPROVAL", "package.created", "Создан черновик пакета",
+        "info", "MOD-APPROVAL", "package.created", "Создан черновик разрешения",
         {"business_id": business_id, "package_id": package_id},
     )
     return RedirectResponse(f"/packages/{package_id}?message=package_created", status_code=303)
@@ -620,7 +626,7 @@ def _package_action(
     *,
     current_clock: Clock,
 ):
-    """Активация, отзыв пакета и отдельное согласование платного размещения."""
+    """Активация и отзыв разрешения и отдельное согласование платного размещения."""
     active = get_active_business(conn)
     actions = {
         "activate": (
