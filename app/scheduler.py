@@ -1,6 +1,7 @@
-"""Планировщик регулярных задач (MES-D106, MES-D108, MES-D086).
+"""Планировщик регулярных задач (MES-D106, MES-D108, MES-D086, MES-D210).
 
-Резервные копии и уничтожение данных выполняются по расписанию.
+Резервные копии и уничтожение данных выполняются по расписанию;
+первое число месяца формируется сверка показателя успеха.
 Напоминание о занятости выдаётся при открытии экрана групп (MES-D131).
 """
 
@@ -20,6 +21,7 @@ from .infra.clock import Clock, clock as default_clock
 from .infra.db import connect, fetch_one, transaction
 from .infra.logging import Journal
 from .services.backup import create_backup
+from .services.analytics import run_monthly_checks
 from .services.retention import purge_expired
 
 MSK = ZoneInfo("Europe/Moscow")
@@ -37,6 +39,10 @@ class JobSpec:
 DAILY_JOBS: tuple[JobSpec, ...] = (
     JobSpec("job.backup.daily", 2, 0, "Ежедневная резервная копия"),
     JobSpec("job.retention.daily", 3, 0, "Уничтожение данных по срокам"),
+)
+
+MONTHLY_JOBS: tuple[JobSpec, ...] = (
+    JobSpec("job.analytics.monthly", 11, 0, "Ежемесячная сверка показателя успеха"),
 )
 
 
@@ -79,6 +85,17 @@ def _run_retention(settings: Settings, clock: Clock) -> None:
         conn.close()
 
 
+def _run_analytics(settings: Settings, clock: Clock) -> None:
+    """Сверка показателя успеха за месяц (MES-D210)."""
+    conn = connect(settings.db_path)
+    try:
+        journal = Journal(conn, settings.logs_dir, clock)
+        run_monthly_checks(conn, journal, clock)
+        _mark_done(conn, "job.analytics.monthly", clock)
+    finally:
+        conn.close()
+
+
 def _mark_done(conn, job_id: str, clock: Clock) -> None:
     with transaction(conn):
         conn.execute(
@@ -113,6 +130,20 @@ def catch_up(conn, settings: Settings, journal: Journal, clock: Clock) -> list[s
         _mark_done(conn, spec.job_id, clock)
         journal.tech("info", "MOD-SETTINGS", "job.catch_up", f"Выполнена пропущенная задача {spec.job_id}")
         executed.append(spec.job_id)
+
+    for spec in MONTHLY_JOBS:
+        planned = datetime(now_msk.year, now_msk.month, 1, spec.hour, spec.minute, tzinfo=MSK)
+        if now_msk < planned:
+            continue
+        row = fetch_one(conn, "SELECT last_success_at FROM job_state WHERE job_id = ?", (spec.job_id,))
+        last_success = row["last_success_at"] if row else None
+        if last_success and last_success >= planned.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"):
+            continue
+        run_monthly_checks(conn, journal, clock, catch_up=True)
+        _mark_done(conn, spec.job_id, clock)
+        journal.tech("info", "MOD-ANALYTICS", "job.catch_up",
+                     f"Выполнена пропущенная задача {spec.job_id}", {"catch_up": True})
+        executed.append(spec.job_id)
     return executed
 
 
@@ -131,6 +162,12 @@ def build_scheduler(settings: Settings, clock: Clock | None = None) -> Backgroun
         id="job.retention.daily",
         replace_existing=True,
     )
+    scheduler.add_job(
+        lambda: _run_analytics(settings, clock),
+        CronTrigger(day=1, hour=11, minute=0, timezone=MSK),
+        id="job.analytics.monthly",
+        replace_existing=True,
+    )
     return scheduler
 
 
@@ -142,4 +179,10 @@ def planned_times(now: datetime | None = None) -> list[dict[str, object]]:
     for spec in DAILY_JOBS:
         planned = datetime.combine(tomorrow.date(), dt_time(spec.hour, spec.minute), tzinfo=MSK)
         result.append({"id": spec.job_id, "title": spec.title, "next_run": planned.isoformat(timespec="minutes")})
+    for spec in MONTHLY_JOBS:
+        first = datetime.combine(moment.date().replace(day=1), dt_time(spec.hour, spec.minute), tzinfo=MSK)
+        if first <= moment:
+            next_month = (first + timedelta(days=32)).replace(day=1)
+            first = datetime.combine(next_month.date(), dt_time(spec.hour, spec.minute), tzinfo=MSK)
+        result.append({"id": spec.job_id, "title": spec.title, "next_run": first.isoformat(timespec="minutes")})
     return result

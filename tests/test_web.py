@@ -81,6 +81,12 @@ def test_inquiries_pages_are_reachable(client: TestClient):
     assert "Новое обращение" in form.text
 
 
+def test_analytics_page_is_reachable(client: TestClient):
+    page = client.get("/analytics")
+    assert page.status_code == 200
+    assert "Аналитика" in page.text
+
+
 def test_backup_and_restore_check_via_interface(client: TestClient):
     created = client.post(
         "/backup/run", data={"csrf_token": csrf_token(client)}, follow_redirects=True

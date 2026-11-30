@@ -20,6 +20,7 @@ from .scheduler import build_scheduler, catch_up
 from .services.ai import ensure_key_import
 from .services.backup import cleanup_verify_temp, pre_migration_backup
 from .web.ai import router as ai_router
+from .web.analytics import router as analytics_router
 from .web.consent import router as consent_router
 from .web.groups import router as groups_router
 from .web.inquiries import router as inquiries_router
@@ -80,3 +81,4 @@ app.include_router(inquiries_router)
 app.include_router(ai_router)
 app.include_router(materials_router)
 app.include_router(consent_router)
+app.include_router(analytics_router)
