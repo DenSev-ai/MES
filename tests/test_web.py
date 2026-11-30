@@ -43,7 +43,7 @@ def csrf_token(client: TestClient) -> str:
 def test_health_reports_schema_version(client: TestClient):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json()["schema_version"] == 9
+    assert response.json()["schema_version"] == 10
 
 
 def test_dashboard_renders(client: TestClient):
@@ -89,6 +89,98 @@ def test_analytics_page_is_reachable(client: TestClient):
     assert 'name="date_from"' in page.text
     assert "data-hint" in page.text
     assert "required" in page.text
+
+
+def test_market_page_is_reachable(client: TestClient):
+    page = client.get("/market")
+    assert page.status_code == 200
+    assert "мониторинг рынка" in page.text.lower()
+    assert 'name="csrf_token"' in page.text
+    assert 'name="url"' in page.text
+    assert "required" in page.text
+
+
+def test_market_source_add_requires_csrf(client: TestClient):
+    response = client.post("/market/sources", data={"url": "https://example.com/"})
+    assert response.status_code == 403
+
+
+def test_market_source_and_report_flow(client: TestClient):
+    added = client.post(
+        "/market/sources",
+        data={"csrf_token": csrf_token(client),
+              "url": "https://example.com/news?utm_source=test"},
+        follow_redirects=True,
+    )
+    assert added.status_code == 200
+    assert "Источник добавлен" in added.text
+    assert "example.com/news" in added.text
+
+    duplicate = client.post(
+        "/market/sources",
+        data={"csrf_token": csrf_token(client), "url": "https://example.com/news"},
+        follow_redirects=True,
+    )
+    assert "уже есть" in duplicate.text
+
+    from app.infra.db import connect
+    from app.services.market import build_weekly_report
+
+    conn = connect(settings.db_path)
+    try:
+        business_id = int(conn.execute(
+            "SELECT id FROM business ORDER BY id LIMIT 1").fetchone()["id"])
+        report_id = build_weekly_report(
+            conn, business_id, period_start="2026-11-23", period_end="2026-11-29",
+            now_iso="2026-11-30T10:00:00+03:00",
+        )
+    finally:
+        conn.close()
+
+    page = client.get(f"/market/reports/{report_id}")
+    assert page.status_code == 200
+    assert "Мониторинг конкурентов" in page.text
+
+    download = client.get(f"/market/reports/{report_id}/download")
+    assert download.status_code == 200
+    assert download.headers["content-type"].startswith("text/plain")
+    assert "attachment" in download.headers["content-disposition"]
+
+    checked = client.post(
+        f"/market/reports/{report_id}/checked",
+        data={"csrf_token": csrf_token(client)},
+        follow_redirects=True,
+    )
+    assert "проверенный" in checked.text
+
+
+def test_market_source_can_be_paused_and_resumed(client: TestClient):
+    from app.infra.db import connect
+
+    conn = connect(settings.db_path)
+    try:
+        row = conn.execute(
+            "SELECT id FROM market_source WHERE status = 'active' ORDER BY id LIMIT 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row is not None
+    source_id = int(row["id"])
+
+    paused = client.post(
+        f"/market/sources/{source_id}/pause",
+        data={"csrf_token": csrf_token(client)},
+        follow_redirects=True,
+    )
+    assert "Статус источника изменён" in paused.text
+    assert "Приостановлен" in paused.text
+
+    resumed = client.post(
+        f"/market/sources/{source_id}/resume",
+        data={"csrf_token": csrf_token(client)},
+        follow_redirects=True,
+    )
+    assert "Статус источника изменён" in resumed.text
 
 
 def test_backup_and_restore_check_via_interface(client: TestClient):
