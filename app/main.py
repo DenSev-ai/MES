@@ -24,6 +24,7 @@ from .web.analytics import router as analytics_router
 from .web.consent import router as consent_router
 from .web.groups import router as groups_router
 from .web.inquiries import router as inquiries_router
+from .web.market import router as market_router
 from .web.materials import router as materials_router
 from .web.routes import router
 from .web.security import install_security
@@ -82,3 +83,4 @@ app.include_router(ai_router)
 app.include_router(materials_router)
 app.include_router(consent_router)
 app.include_router(analytics_router)
+app.include_router(market_router)

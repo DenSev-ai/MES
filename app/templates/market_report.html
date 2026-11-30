@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}MES — отчёт мониторинга{% endblock %}
+{% block content %}
+{% set messages = {"report_checked": "Отчёт отмечен как проверенный."} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+<section class="card">
+  <h2>{{ "Недельный отчёт" if report.kind == "weekly" else "Месячный обзор" }}</h2>
+  <p class="muted">
+    Бизнес: {{ active["name"] }} · период {{ report.period_start }} — {{ report.period_end }}
+    · сформирован {{ report.generated_at[:16]|replace("T", " ") }}
+    · {{ "полный" if report.status == "complete" else "частичный" }}
+    {% if report.catch_up %}· догоняющий запуск{% endif %}
+    {% if report.reviewed_at %}· проверен {{ report.reviewed_at[:16]|replace("T", " ") }}{% endif %}
+  </p>
+  <pre class="pre-text">{{ report.body }}</pre>
+  {% if report.notes %}<p class="muted">Примечания: {{ report.notes }}</p>{% endif %}
+  <p class="actions">
+    <a href="/market/reports/{{ report.id }}/download">Скачать текстом</a>
+    <a href="/market">Назад к мониторингу</a>
+  </p>
+  <form method="post" action="/market/reports/{{ report.id }}/checked">
+    {{ csrf_field(request) }}
+    <button type="submit">Отметить проверенным</button>
+  </form>
+</section>
+{% endblock %}

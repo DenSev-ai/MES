@@ -32,7 +32,7 @@ MODULES: tuple[ModuleInfo, ...] = (
     ModuleInfo("MOD-MATERIALS", "Материалы", ("FR-05",)),
     ModuleInfo("MOD-APPROVAL", "Разрешения на публикацию", ("FR-05",)),
     ModuleInfo("MOD-CONSENT", "Согласия и отметки", ("FR-08",)),
-    ModuleInfo("MOD-MARKET", "Мониторинг рынка", ("FR-07",), state="planned"),
+    ModuleInfo("MOD-MARKET", "Мониторинг рынка", ("FR-07",)),
     ModuleInfo("MOD-ANALYTICS", "Аналитика и показатель успеха", ("FR-06",)),
     ModuleInfo("MOD-AI", "ИИ-операции и бюджет", ("FR-11",), state="planned"),
     ModuleInfo("MOD-NOTIFY", "Уведомления", ("FR-10",), state="planned"),

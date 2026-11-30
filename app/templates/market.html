@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}MES — мониторинг рынка{% endblock %}
+{% block content %}
+{% set messages = {
+  "source_added": "Источник добавлен и активен.",
+  "source_updated": "Статус источника изменён.",
+  "source_deleted": "Источник удалён.",
+  "source_duplicate": "Такой источник уже есть в списке.",
+  "source_invalid": "Адрес должен начинаться с http:// или https:// и не содержать пробелов.",
+  "source_not_found": "Источник не найден в текущем бизнесе.",
+  "action_unknown": "Неизвестное действие.",
+  "run_done": "Проверка выполнена, недельный отчёт сформирован.",
+  "run_empty": "Активных источников нет или лимит достигнут: проверка не выполнялась.",
+  "report_not_found": "Отчёт не найден в текущем бизнесе.",
+  "business_required": "Сначала создайте или выберите бизнес."
+} %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+
+{% if not active %}
+<section class="card">
+  <h2>Мониторинг рынка</h2>
+  <p>Активный бизнес не выбран. Создайте или выберите бизнес на <a href="/">главной странице</a>.</p>
+</section>
+{% else %}
+<section class="card">
+  <h2>{{ active["name"] }} · мониторинг рынка</h2>
+  <p class="muted">Проверка идёт по списку источников оператора; найденные ссылки становятся источниками только после согласия. Платные источники и обход ограничений площадок не используются (MES-D212, MES-D030).</p>
+  <form method="post" action="/market/sources">
+    {{ csrf_field(request) }}
+    <label>Адрес источника
+      <input type="url" name="url" maxlength="500" required data-hint="Адрес страницы конкурента или рынка. Параметры после знака вопроса не сохраняются. Пример: https://example.ru/news.">
+    </label>
+    <button type="submit">Добавить источник</button>
+  </form>
+  <form method="post" action="/market/run">
+    {{ csrf_field(request) }}
+    <button type="submit">Проверить сейчас и сформировать отчёт</button>
+  </form>
+</section>
+
+{% if limits %}
+<section class="card">
+  <h2>Лимиты недели {{ limits.week }}</h2>
+  <p>Источники: <strong>{{ limits.sources }} из {{ limits.limits.sources }}</strong> ({{ limits.percent.sources }} %);
+     запросы: <strong>{{ limits.queries }} из {{ limits.limits.queries }}</strong> ({{ limits.percent.queries }} %);
+     минуты: <strong>{{ limits.minutes }} из {{ limits.limits.minutes }}</strong> ({{ limits.percent.minutes }} %).</p>
+  {% if limits.stop %}
+  <div class="banner error">Достигнут предел лимита: проверка остановлена, отчёт будет частичным (MES-D218).</div>
+  {% elif limits.warn %}
+  <div class="banner" role="status">Достигнуто 80 % лимита: следите за остатком (MES-D218).</div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if sources.suggested %}
+<section class="card">
+  <h2>Предложенные источники</h2>
+  <p class="muted">Найдены как ссылки на страницах активных источников. Становятся постоянными только после принятия (MES-D213).</p>
+  <div class="table-scroll"><table>
+    <thead><tr><th>Адрес</th><th>Найден</th><th>Действия</th></tr></thead>
+    <tbody>
+    {% for source in sources.suggested %}
+      <tr>
+        <td>{{ source.url_clean }}</td>
+        <td>{{ source.created_at[:16]|replace("T", " ") }}</td>
+        <td>
+          <form method="post" action="/market/sources/{{ source.id }}/approve">{{ csrf_field(request) }}<button type="submit">Принять</button></form>
+          <form method="post" action="/market/sources/{{ source.id }}/reject">{{ csrf_field(request) }}<button type="submit">Отклонить</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Активные источники</h2>
+  {% if sources.active %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Источник</th><th>Проверен</th><th>Состояние</th><th>Действия</th></tr></thead>
+    <tbody>
+    {% for source in sources.active %}
+      <tr>
+        <td><a href="{{ source.url_clean }}" rel="noreferrer">{{ source.label }}</a><br><span class="muted">{{ source.url_clean }}</span></td>
+        <td>{{ source.last_checked_at[:16]|replace("T", " ") if source.last_checked_at else "не проверялся" }}</td>
+        <td>{{ check_labels.get(source.last_status, "не проверялся") }}{% if source.last_error %}<br><span class="muted">{{ source.last_error }}</span>{% endif %}</td>
+        <td>
+          <form method="post" action="/market/sources/{{ source.id }}/pause">{{ csrf_field(request) }}<button type="submit">Приостановить</button></form>
+          <form method="post" action="/market/sources/{{ source.id }}/delete">{{ csrf_field(request) }}<button type="submit">Удалить</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Активных источников нет. Добавьте адрес выше.</p>
+  {% endif %}
+</section>
+
+{% if sources.paused or sources.rejected %}
+<section class="card">
+  <h2>Приостановленные и отклонённые</h2>
+  <div class="table-scroll"><table>
+    <thead><tr><th>Источник</th><th>Статус</th><th>Действия</th></tr></thead>
+    <tbody>
+    {% for source in sources.paused + sources.rejected %}
+      <tr>
+        <td>{{ source.label }}<br><span class="muted">{{ source.url_clean }}</span></td>
+        <td>{{ status_labels.get(source.status, source.status) }}{% if source.last_error %}<br><span class="muted">{{ source.last_error }}</span>{% endif %}</td>
+        <td>
+          <form method="post" action="/market/sources/{{ source.id }}/resume">{{ csrf_field(request) }}<button type="submit">Вернуть в работу</button></form>
+          <form method="post" action="/market/sources/{{ source.id }}/delete">{{ csrf_field(request) }}<button type="submit">Удалить</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Отчёты</h2>
+  {% if reports %}
+  <div class="table-scroll"><table>
+    <thead><tr><th>Вид</th><th>Период</th><th>Состояние</th><th>Проверен</th><th></th></tr></thead>
+    <tbody>
+    {% for report in reports %}
+      <tr>
+        <td>{{ "Недельный" if report.kind == "weekly" else "Месячный" }}</td>
+        <td>{{ report.period_start }} — {{ report.period_end }}</td>
+        <td>{{ "полный" if report.status == "complete" else "частичный" }}{% if report.catch_up %} · догоняющий{% endif %}</td>
+        <td>{{ report.reviewed_at[:16]|replace("T", " ") if report.reviewed_at else "нет" }}</td>
+        <td><a href="/market/reports/{{ report.id }}">Открыть</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p>Отчётов пока нет. Нажмите «Проверить сейчас» или дождитесь понедельника 10:00 (MES-D219).</p>
+  {% endif %}
+  <p class="muted">Текст отчёта хранится в базе; наблюдения и снимки удаляются через 30 дней, отчёты остаются (MES-D222).</p>
+</section>
+{% endif %}
+{% endblock %}

@@ -766,7 +766,7 @@ def build_monthly_report(
 
 REPORT_SELECT = (
     "SELECT id, business_id, kind, period_start, period_end, generated_at, file_path,"
-    " status, catch_up, notes, body FROM market_report"
+    " status, catch_up, notes, body, reviewed_at FROM market_report"
 )
 
 
@@ -796,6 +796,19 @@ def get_report(conn: sqlite3.Connection, business_id: int, report_id: int) -> sq
     if row is None:
         raise MarketError("Отчёт не найден в текущем бизнесе")
     return row
+
+
+def mark_report_reviewed(
+    conn: sqlite3.Connection, business_id: int, report_id: int, now_iso: str
+) -> sqlite3.Row:
+    """Отмечает отчёт проверенным оператором (MES-D224, MES-D227)."""
+    get_report(conn, business_id, report_id)
+    with transaction(conn):
+        conn.execute(
+            "UPDATE market_report SET reviewed_at = ? WHERE id = ? AND business_id = ?",
+            (now_iso, int(report_id), int(business_id)),
+        )
+    return get_report(conn, business_id, report_id)
 
 
 def _months_between(start_iso: str, end_iso: str) -> int:
