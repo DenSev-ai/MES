@@ -1,7 +1,7 @@
-"""Материалы, пакеты согласования и запись о ручной публикации (FR-05).
+"""Материалы, разрешения и запись о ручной публикации (FR-05).
 
 Черновик создаётся без подтверждения. Передача материала во внешний канал
-требует действующего пакета по этому каналу, а платное размещение —
+требует действующего разрешения по этому каналу, а платное размещение —
 отдельного предварительного согласования (MES-D080, MES-D134).
 """
 
@@ -258,14 +258,14 @@ def create_package(
     material_ids: tuple[int, ...] = (),
     now_iso: str,
 ) -> int:
-    """Создаёт черновик пакета: один канал, состав материалов, период (FR-05).
+    """Создаёт черновик разрешения: один канал, состав материалов, период (FR-05).
 
-    В пакет включаются только утверждённые материалы: сначала оператор
+    В разрешение включаются только утверждённые материалы: сначала оператор
     утверждает текст, затем оформляет разрешение на передачу.
     """
     clean_channel = _clean(channel)
     if clean_channel is None:
-        raise MaterialError("Укажите канал пакета: пакет действует только для одного канала")
+        raise MaterialError("Укажите канал разрешения: разрешение действует только для одного канала")
     try:
         start = parse_date(period_start, "Дата начала")
         end = parse_date(period_end, "Дата окончания")
@@ -293,7 +293,7 @@ def create_package(
                 raise MaterialError("Материал не найден в текущем бизнесе")
             if str(row["status"]) not in MATERIAL_STATUSES_FOR_PACKAGE:
                 raise MaterialError(
-                    "В пакет включаются только утверждённые материалы; у выбранного статус "
+                    "В разрешение включаются только утверждённые материалы; у выбранного статус "
                     f"«{STATUS_LABELS.get(str(row['status']), row['status'])}»"
                 )
         cursor = conn.execute(
@@ -324,14 +324,14 @@ def get_package(conn: sqlite3.Connection, business_id: int, package_id: int) -> 
         conn, PACKAGE_SELECT + " WHERE p.id = ? AND p.business_id = ?", (package_id, business_id)
     )
     if row is None:
-        raise PermissionError("Пакет недоступен для текущего профиля")
+        raise PermissionError("Разрешение недоступно для текущего профиля")
     return row
 
 
 def list_packages(
     conn: sqlite3.Connection, business_id: int, today: str
 ) -> list[dict[str, object]]:
-    """Список пакетов с действующим состоянием на указанную дату."""
+    """Список разрешений с действующим состоянием на указанную дату."""
     items: list[dict[str, object]] = []
     for row in fetch_all(
         conn, PACKAGE_SELECT + " WHERE p.business_id = ? ORDER BY p.id DESC", (business_id,)
@@ -370,16 +370,16 @@ def package_materials(conn: sqlite3.Connection, package_id: int) -> list[dict[st
 def activate_package(
     conn: sqlite3.Connection, business_id: int, package_id: int, now_iso: str
 ) -> None:
-    """Активирует пакет в пределах указанных дат (MES-D046, MES-D047).
+    """Активирует разрешение в пределах указанных дат (MES-D046, MES-D047).
 
-    Автоматическое продление не предусмотрено: после срока нужен новый пакет.
+    Автоматическое продление не предусмотрено: после срока нужно новое разрешение.
     """
     with transaction(conn):
         package = get_package(conn, business_id, package_id)
         if str(package["status"]) != "draft":
-            raise MaterialError("Активировать можно только черновик пакета")
+            raise MaterialError("Активировать можно только черновик разрешения")
         if int(package["materials_count"]) == 0:
-            raise MaterialError("В пакете нет материалов: разрешение не оформляется")
+            raise MaterialError("В разрешении нет материалов — активировать нельзя")
         conn.execute(
             "UPDATE approval_package SET status = 'active', approved_at = ?"
             " WHERE id = ? AND business_id = ?",
@@ -397,7 +397,7 @@ def revoke_package(
         if status == "revoked":
             raise MaterialError("Разрешение уже отозвано")
         if status == "expired":
-            raise MaterialError("Срок действия пакета уже истёк")
+            raise MaterialError("Срок действия разрешения уже истёк")
         conn.execute(
             "UPDATE approval_package SET status = 'revoked', revoked_at = ?"
             " WHERE id = ? AND business_id = ?",
@@ -412,7 +412,7 @@ def approve_paid_placement(
     with transaction(conn):
         package = get_package(conn, business_id, package_id)
         if not int(package["paid_placement"]):
-            raise MaterialError("Пакет не отмечен как платное размещение")
+            raise MaterialError("Разрешение не отмечено как платное размещение")
         if package["paid_approved_at"]:
             raise MaterialError("Платное размещение уже согласовано")
         conn.execute(
@@ -422,7 +422,7 @@ def approve_paid_placement(
 
 
 def available_materials(conn: sqlite3.Connection, business_id: int) -> list[sqlite3.Row]:
-    """Материалы, которые можно включить в пакет: утверждённые и использованные."""
+    """Материалы, которые можно включить в разрешение: утверждённые и использованные."""
     return fetch_all(
         conn,
         MATERIAL_SELECT
@@ -452,7 +452,7 @@ def check_transfer(
 ) -> TransferCheck:
     """Проверяет, разрешена ли передача материала во внешний канал.
 
-    Материал должен быть утверждён и входить в действующий пакет по тому же
+    Материал должен быть утверждён и входить в действующее разрешение по тому же
     каналу; платное размещение дополнительно требует отдельного согласования.
     """
     material = fetch_one(
@@ -477,7 +477,7 @@ def check_transfer(
     if not rows:
         return TransferCheck(
             False,
-            "Передача заблокирована: материал не входит ни в один пакет согласования.",
+            "Передача заблокирована: материал не входит ни в одно разрешение.",
             None,
             None,
         )
@@ -487,10 +487,10 @@ def check_transfer(
             str(row["status"]), str(row["period_start"]), str(row["period_end"]), today
         )
         if not state.active:
-            reasons.append(state.reason)
+            reasons.append(state.reason[:1].lower() + state.reason[1:])
             continue
         if clean_channel and str(row["channel"]) != clean_channel:
-            reasons.append(f"пакет оформлен на канал «{row['channel']}»")
+            reasons.append(f"разрешение оформлено на канал «{row['channel']}»")
             continue
         reason = transfer_block_reason(
             state,
@@ -503,7 +503,7 @@ def check_transfer(
             reasons.append(reason)
             continue
         return TransferCheck(True, "", int(row["id"]), str(row["channel"]))
-    reason = reasons[0] if reasons else "действующего пакета согласования нет"
+    reason = reasons[0] if reasons else "действующего разрешения нет"
     text = reason if reason.endswith(".") else f"Передача заблокирована: {reason}."
     return TransferCheck(False, text, None, None)
 
@@ -522,7 +522,7 @@ def record_publication(
 ) -> int:
     """Фиксирует ручную публикацию: канал, дата, время и примечание (MES-D134).
 
-    Запись не заменяет пакет и не продлевает его срок; без записи факт
+    Запись не заменяет разрешение и не продлевает его срок; без записи факт
     публикации считается неподтверждённым.
     """
     clean_channel = _clean(channel)

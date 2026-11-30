@@ -1,7 +1,7 @@
-"""Правила материалов и пакетов согласования (FR-05, MES-D045–MES-D047, MES-D134, MES-D137).
+"""Правила материалов и разрешений (FR-05, MES-D045–MES-D047, MES-D134, MES-D137).
 
-Домен не выполняет ввод-вывод. Материал без действующего пакета
-согласования во внешний канал не передаётся; пакет ограничен одним
+Домен не выполняет ввод-вывод. Материал без действующего разрешения
+во внешний канал не передаётся; разрешение ограничено одним
 каналом, составом материалов и сроком. Платное размещение требует
 отдельного предварительного согласования (MES-D080).
 """
@@ -88,7 +88,7 @@ def parse_time(raw: str | None, field: str) -> str | None:
 
 
 def today_from(now_iso: str) -> str:
-    """Дата текущего момента в UTC — граница срока действия пакета."""
+    """Дата текущего момента в UTC — граница срока действия разрешения."""
     return (now_iso or "")[:10]
 
 
@@ -118,7 +118,7 @@ def restriction_hits(text: str | None) -> tuple[RestrictionHit, ...]:
 
 @dataclass(frozen=True)
 class PackageState:
-    """Действующее состояние пакета с учётом срока."""
+    """Действующее состояние разрешения с учётом срока."""
 
     effective: str
     active: bool
@@ -126,7 +126,7 @@ class PackageState:
 
 
 def package_state(status: str, period_start: str, period_end: str, today: str) -> PackageState:
-    """Считает состояние пакета: срок, отзыв и черновик прекращают действие.
+    """Считает состояние разрешения: срок, отзыв и черновик прекращают действие.
 
     Даты сравниваются как ISO-строки: `period_start` и `period_end`
     включаются; `today` — дата UTC из `now_iso`.
@@ -136,7 +136,7 @@ def package_state(status: str, period_start: str, period_end: str, today: str) -
     if status == "expired":
         return PackageState("expired", False, "Срок действия истёк")
     if status != "active":
-        return PackageState("draft", False, "Пакет не активирован")
+        return PackageState("draft", False, "Разрешение не активировано")
     if today and period_start and today < period_start:
         return PackageState("scheduled", False, "Срок действия ещё не начался")
     if today and period_end and today > period_end:
@@ -156,9 +156,9 @@ def transfer_block_reason(
     if not state.active:
         return f"Передача заблокирована: {state.reason.lower()}."
     if not in_package:
-        return "Материал не входит в состав этого пакета согласования."
+        return "Материал не входит в состав этого разрешения."
     if not channel_matches:
-        return "Пакет оформлен на другой канал: передача по этому каналу не разрешена."
+        return "Разрешение оформлено на другой канал: передача по этому каналу не разрешена."
     if paid_placement and not paid_approved:
         return (
             "Платное размещение запрещено без отдельного предварительного "

@@ -1,4 +1,4 @@
-"""Приёмочные сценарии FR-05: материалы, пакеты и ручные публикации (подэтап 4.1).
+"""Приёмочные сценарии FR-05: материалы, разрешения и ручные публикации (подэтап 4.1).
 
 Данные только вымышленные (MES-D120); проверки T-FR05-01, 02, 03, 04, 06.
 """
@@ -47,7 +47,7 @@ PUBLICATION = {
 def business_id(conn, clock):
     owner = create_owner(conn, "Маркетинговый профиль", None, clock.now_iso())
     business = create_business(conn, owner, "Маркетинговый бизнес", "Тестовый город", clock.now_iso())
-    # Рекламное согласие отмечено: сценарии 4.1 проверяют механику пакета,
+    # Рекламное согласие отмечено: сценарии 4.1 проверяют механику разрешения,
     # а гейт согласия проверяется отдельно в tests/test_consent.py (FR-08).
     set_mark(
         conn, business, "ads", present=True, marked_by="test", note=None,
@@ -143,17 +143,17 @@ def test_t_fr05_02_transfer_blocked_without_active_package(client, conn, busines
 
     check = check_transfer(conn, business_id, 1, channel=CHANNEL, today=TODAY)
     assert check.allowed is False
-    assert "ни в один пакет согласования" in check.reason
+    assert "ни в одно разрешение" in check.reason
 
     blocked = publish(client)
     assert blocked.status_code == 400
-    assert "не входит ни в один пакет согласования" in blocked.text
+    assert "не входит ни в одно разрешение" in blocked.text
     assert publications_count(conn) == 0
 
     add_package(client)
     draft_check = check_transfer(conn, business_id, 1, channel=CHANNEL, today=TODAY)
     assert draft_check.allowed is False
-    assert "не активирован" in draft_check.reason
+    assert "не активировано" in draft_check.reason
 
     activate(client)
     allowed = check_transfer(conn, business_id, 1, channel=CHANNEL, today=TODAY)
@@ -167,7 +167,7 @@ def test_t_fr05_02_transfer_blocked_without_active_package(client, conn, busines
 
     other_channel = publish(client, channel="Другой канал")
     assert other_channel.status_code == 400
-    assert "пакет оформлен на канал" in other_channel.text
+    assert "разрешение оформлено на канал" in other_channel.text
     assert publications_count(conn) == 1
 
 
@@ -179,7 +179,7 @@ def test_t_fr05_03_package_stops_by_term_and_revocation(client, conn, business_i
 
     expired = check_transfer(conn, business_id, 1, channel=CHANNEL, today=TODAY)
     assert expired.allowed is False
-    assert "Срок действия истёк" in expired.reason
+    assert "срок действия истёк" in expired.reason
 
     listing = client.get("/packages")
     assert listing.status_code == 200
@@ -199,7 +199,7 @@ def test_t_fr05_03_package_stops_by_term_and_revocation(client, conn, business_i
 
     again = client.post("/packages/2/activate", follow_redirects=False)
     assert again.status_code == 400
-    assert "только черновик пакета" in again.text
+    assert "только черновик разрешения" in again.text
 
 
 def test_t_fr05_04_paid_placement_needs_separate_approval(client, conn, business_id):

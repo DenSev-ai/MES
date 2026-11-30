@@ -1,7 +1,7 @@
-"""Маршруты этапа 4: материалы, пакеты согласования и ручные публикации (FR-05).
+"""Маршруты этапа 4: материалы, разрешения и ручные публикации (FR-05).
 
 Черновик создаётся без подтверждения. Передача во внешний канал требует
-действующего пакета по этому каналу, платное размещение — отдельного
+действующего разрешения по этому каналу, платное размещение — отдельного
 предварительного согласования (MES-D080, MES-D134).
 """
 
@@ -555,7 +555,7 @@ async def create_package_route(
         business_id=business_id,
     )
     journal.tech(
-        "info", "MOD-APPROVAL", "package.created", "Создан черновик пакета",
+        "info", "MOD-APPROVAL", "package.created", "Создан черновик разрешения",
         {"business_id": business_id, "package_id": package_id},
     )
     return RedirectResponse(f"/packages/{package_id}?message=package_created", status_code=303)
@@ -626,7 +626,7 @@ def _package_action(
     *,
     current_clock: Clock,
 ):
-    """Активация, отзыв пакета и отдельное согласование платного размещения."""
+    """Активация и отзыв разрешения и отдельное согласование платного размещения."""
     active = get_active_business(conn)
     actions = {
         "activate": (
