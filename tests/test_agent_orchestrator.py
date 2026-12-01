@@ -19,6 +19,7 @@ from _tools.agent.orchestrator import (
     STOP_EXECUTOR,
     STOP_MANUAL,
     STOP_MAX_RETURNS,
+    STOP_MISSING_CONTEXT,
     STOP_VALIDATION,
     STOP_VERIFIED,
 )
@@ -342,6 +343,79 @@ def test_verifier_flags_changed_read_only_file(tmp_path: Path):
     assert "read_files_unchanged" in checks
     assert checks["read_files_unchanged"].ok is False
     assert not verification.ok
+
+
+def test_missing_context_stops_without_strong_model(tmp_path: Path):
+    """D-10: возврат «нехватка контекста» останавливает задачу без ревизии."""
+    task_id = "agent-missing-context-1"
+    payload = return_answer(
+        task_id,
+        reason_code="missing_context",
+        blocked_by=["missing_context: _tools/agent/config.py"],
+    )
+    responses = {"executor": [{"text": payload, "cost_usd": 0.01}]}
+    orchestrator, _, transport, _ = build_agent(tmp_path, responses)
+    task_path = write_task_file(
+        tmp_path / "task.md",
+        task_id=task_id,
+        files_allowlist=["src/sample.py"],
+        commands_allowlist=["python -m pytest -q tests/test_sample.py"],
+    )
+
+    result = orchestrator.run(task_path)
+
+    assert result.state == STATE_FAILED
+    assert result.stop_reason == STOP_MISSING_CONTEXT
+    # Сильная модель не вызывалась: только один вызов исполнителя.
+    assert transport.purposes() == ("executor",)
+    assert not (result.run_dir / "order_v2.json").exists()
+    assert (result.run_dir / "returns" / "return_1.json").is_file()
+    assert any("_tools/agent/config.py" in error for error in result.errors)
+    journal = journal_text(result.run_dir)
+    assert "run.missing_context" in journal
+    assert "order.revised" not in journal
+    assert result.cost_usd == 0.01
+    metrics = json.loads((result.run_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["returns"] == 1
+    assert metrics["manual_confirmation"] is False
+
+
+def test_test_failure_return_still_goes_to_plan_revision(tmp_path: Path):
+    """D-10: прочие возвраты по-прежнему идут на ревизию сильной модели."""
+    task_id = "agent-return-plan-1"
+    responses = {
+        "executor": [
+            return_answer(task_id, reason_code="test_failure"),
+            exec_answer(task_id, changes=[{"path": "src/sample.py", "content": NEW_CONTENT}]),
+        ],
+        "planner": [plan_answer(task_id, version=2, files=["src/sample.py"])],
+    }
+    orchestrator, _, transport, _ = build_agent(tmp_path, responses)
+    task_path = write_task_file(
+        tmp_path / "task.md",
+        task_id=task_id,
+        files_allowlist=["src/sample.py"],
+        commands_allowlist=["python -m pytest -q tests/test_sample.py"],
+    )
+
+    result = orchestrator.run(task_path)
+
+    assert result.state == STATE_COMPLETED, result.errors
+    assert transport.purposes() == ("executor", "planner", "executor")
+    assert (result.run_dir / "order_v2.json").is_file()
+    assert "order.revised" in journal_text(result.run_dir)
+
+
+def test_missing_context_rule_ignores_plain_returns():
+    """Явный код обязателен: обычные причины возврата не включают правило."""
+    from _tools.agent.orchestrator import missing_context_files
+
+    assert missing_context_files({"reason_code": "", "blocked_by": ["ошибка теста"]}) is None
+    assert missing_context_files({"reason_code": "test_failure", "blocked_by": []}) is None
+    assert missing_context_files({"reason_code": "missing_context", "blocked_by": []}) == []
+    assert missing_context_files(
+        {"reason_code": "", "blocked_by": ["missing_context: _tools/agent/config.py"]}
+    ) == ["_tools/agent/config.py"]
 
 
 def test_budget_100_percent_blocks_new_model_calls(tmp_path: Path):

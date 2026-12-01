@@ -53,6 +53,12 @@ STOP_PLAN = "plan_rejected"
 STOP_WORKTREE = "worktree_failed"
 STOP_DRY_RUN = "dry_run"
 STOP_UNEXPECTED = "unexpected_case"
+STOP_MISSING_CONTEXT = "missing_context"
+
+# Код возврата «нехватка контекста» (MES-D237, дефект D-10). Правило срабатывает
+# только по явному коду: неоднозначность требований, ошибка кода, падающий тест,
+# архитектурная проблема и нарушение allowlist идут действующим маршрутом.
+MISSING_CONTEXT_CODE = "missing_context"
 
 ASSISTED_AWAITING = "awaiting_confirmation"
 ASSISTED_NOT_NEEDED = "not_applicable"
@@ -63,6 +69,7 @@ EXIT_CODES = {
     STOP_VALIDATION: 2,
     STOP_MANUAL: 3,
     STOP_BUDGET: 4,
+    STOP_MISSING_CONTEXT: 5,
 }
 
 JOURNAL_NAME = "journal.jsonl"
@@ -78,7 +85,6 @@ RETURNS_DIR = "returns"
 @dataclass
 class RunResult:
     """Итог прогона: что произошло, где лежит отчёт и почему остановились."""
-
     task_id: str
     state: str
     stop_reason: str
@@ -147,6 +153,28 @@ class RunResult:
             parts.append("ошибки: " + "; ".join(self.errors))
         return "; ".join(parts)
 
+
+
+def missing_context_files(report: dict[str, Any] | None) -> list[str] | None:
+    """Возврат из-за нехватки контекста: список недостающих путей или None.
+
+    MES-D237 (дефект D-10): правило включается только явным кодом
+    `missing_context` в поле `reason_code` или маркером
+    `missing_context: <путь>` в `blocked_by`. Ошибка кода, падающий тест,
+    архитектурная проблема, неоднозначность требований и нарушение allowlist
+    сюда не относятся и идут действующим маршрутом ревизии наряда.
+    """
+    if not report:
+        return None
+    code = str(report.get("reason_code") or "").strip().lower()
+    marked: list[str] = []
+    for item in report.get("blocked_by") or []:
+        head, separator, tail = str(item).partition(":")
+        if head.strip().lower() == MISSING_CONTEXT_CODE:
+            marked.append(tail.strip() if separator else "")
+    if code != MISSING_CONTEXT_CODE and not marked:
+        return None
+    return [path for path in marked if path]
 
 
 class TrackedTransport:
@@ -701,6 +729,34 @@ class Orchestrator:
             if execution.status == "return":
                 self._write_return(run, execution)
                 run.returns += 1
+                missing = missing_context_files(execution.return_report)
+                if missing is not None:
+                    # Нехватка контекста: сильная модель не вызывается (MES-D237).
+                    run.state = STATE_FAILED
+                    run.stop_reason = STOP_MISSING_CONTEXT
+                    message = ""
+                    if missing:
+                        message = (
+                            "нехватка контекста: сильная модель не вызывалась; "
+                            "добавьте в read_files задания: " + ", ".join(missing)
+                        )
+                    else:
+                        message = (
+                            "нехватка контекста: исполнитель не указал пути; "
+                            "добавьте нужные файлы в read_files задания"
+                        )
+                    run.errors.append(message)
+                    self.journal(
+                        run.run_dir,
+                        run.task_id,
+                        "run.missing_context",
+                        status="stopped",
+                        error_code=STOP_MISSING_CONTEXT,
+                        returns=run.returns,
+                        cost_usd=round(tracked.cost_usd, 6),
+                        detail=message[:300],
+                    )
+                    return
                 if run.returns >= self.config.max_returns:
                     run.state = STATE_FAILED
                     run.stop_reason = STOP_MAX_RETURNS
