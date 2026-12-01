@@ -43,6 +43,8 @@ SECURITY_MARKERS = ("security", "secret", "consent", "pii", "auth", "access", "p
 EXTERNAL_CONTRACT_MARKERS = ("app/adapters/", "api_", "_client", "webhook")
 PLANNING_TYPES = ("planning",)
 TEST_MARKERS = ("tests/", "test_")
+DEFAULT_CODE_ROOTS = ("app/", "tests/", "_tools/", "run_mes.py")
+DETERMINISTIC_COMMANDS = ("git diff --check",)
 
 
 @dataclass(frozen=True)
@@ -95,7 +97,11 @@ def _code_layers(paths: list[str], test_root: str) -> set[str]:
 
 
 def collect_reasons(
-    contract: TaskContract, *, previous_failures: int = 0, test_root: str = "tests"
+    contract: TaskContract,
+    *,
+    previous_failures: int = 0,
+    test_root: str = "tests",
+    code_roots: tuple[str, ...] = DEFAULT_CODE_ROOTS,
 ) -> list[str]:
     """Собирает основания для сильной модели. Порядок причин постоянен."""
     reasons: list[str] = []
@@ -123,7 +129,7 @@ def collect_reasons(
         reasons.append(REASON_AMBIGUOUS)
     if contract.task_type in PLANNING_TYPES:
         reasons.append(REASON_PLANNING_TASK)
-    if not has_verifiable_tests(contract):
+    if not has_verifiable_tests(contract, code_roots=code_roots):
         reasons.append(REASON_NO_TESTS)
     if contract.previous_failures > 0 or previous_failures > 0:
         reasons.append(REASON_EXECUTOR_RETRY)
@@ -137,11 +143,15 @@ def route_task(
     previous_failures: int = 0,
     clock: Clock | None = None,
     test_root: str = "tests",
+    code_roots: tuple[str, ...] = DEFAULT_CODE_ROOTS,
 ) -> RouteDecision:
     """Определяет маршрут задания и модель. Модель не вызывается."""
     moment = (clock or SystemClock()).now()
     reasons = collect_reasons(
-        contract, previous_failures=previous_failures, test_root=test_root
+        contract,
+        previous_failures=previous_failures,
+        test_root=test_root,
+        code_roots=code_roots,
     )
     if reasons:
         route = ROUTE_PLANNER
@@ -185,11 +195,22 @@ def describe(decision: RouteDecision) -> str:
 
 
 
-def has_verifiable_tests(contract: TaskContract) -> bool:
-    """Есть ли тест или детерминированная проверка для этой задачи."""
-    if any("pytest" in command.lower() for command in contract.commands_allowlist):
+def has_verifiable_tests(
+    contract: TaskContract, *, code_roots: tuple[str, ...] = DEFAULT_CODE_ROOTS
+) -> bool:
+    """Есть ли проверка результата: pytest, файл тестов или детерминированная команда.
+
+    Детерминированная команда (`git diff --check`) считается проверкой только для
+    задач, не затрагивающих код: правка документации проверяется ею, а изменение
+    `app/`, `tests/`, `_tools/` по-прежнему требует pytest (MES-D230).
+    """
+    commands = [command.lower() for command in contract.commands_allowlist]
+    if any("pytest" in command for command in commands):
         return True
-    return any(
-        path.startswith(TEST_MARKERS[0]) or TEST_MARKERS[1] in path
-        for path in contract.files_allowlist
-    )
+    paths = [path.replace("\\", "/") for path in contract.files_allowlist]
+    if any(path.startswith(TEST_MARKERS[0]) or TEST_MARKERS[1] in path for path in paths):
+        return True
+    touches_code = any(path.startswith(tuple(code_roots)) for path in paths)
+    if touches_code:
+        return False
+    return any(marker in command for command in commands for marker in DETERMINISTIC_COMMANDS)

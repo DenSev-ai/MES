@@ -302,6 +302,11 @@ class Orchestrator:
 
     # --- публичные операции ------------------------------------------------
 
+    def _adapter_code_roots(self) -> tuple[str, ...]:
+        """Корни кода адаптера: от них зависит допустимость `git diff --check`."""
+        roots = getattr(self.adapter, "code_roots", ())
+        return tuple(str(root) for root in roots) or ("app/", "tests/", "_tools/", "run_mes.py")
+
     def validate(self, task_path: Path | str) -> ValidationResult:
         """Проверка задания без запуска моделей."""
         return load_task(
@@ -318,6 +323,7 @@ class Orchestrator:
             self.config.models,
             clock=self.clock,
             test_root=str(getattr(self.adapter, "test_root", "tests")),
+            code_roots=self._adapter_code_roots(),
         )
         return validation, decision
 
@@ -419,6 +425,7 @@ class Orchestrator:
             self.config.models,
             clock=self.clock,
             test_root=str(getattr(self.adapter, "test_root", "tests")),
+            code_roots=self._adapter_code_roots(),
         )
         write_decision(run_dir, decision)
 

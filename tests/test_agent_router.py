@@ -153,6 +153,50 @@ def test_two_code_layers_are_cross_module():
     assert REASON_CROSS_MODULE in reasons
 
 
+def test_documentation_with_git_diff_check_goes_to_executor():
+    """MES-D230: `git diff --check` — проверка для задач без кода."""
+    decision = route_task(
+        simple_contract(
+            files_allowlist=["docs/AI_ROUTING.md"],
+            commands_allowlist=["git diff --check"],
+            task_type="coding",
+        ),
+        MODELS,
+        clock=CLOCK,
+    )
+    assert decision.route == ROUTE_EXECUTOR
+    assert REASON_NO_TESTS not in decision.reason_codes
+
+
+def test_git_diff_check_does_not_bypass_tests_for_code():
+    """Код без pytest остаётся у сильной модели даже с `git diff --check`."""
+    decision = route_task(
+        simple_contract(
+            files_allowlist=["app/services/groups.py"],
+            commands_allowlist=["git diff --check"],
+        ),
+        MODELS,
+        clock=CLOCK,
+    )
+    assert decision.route == ROUTE_PLANNER
+    assert REASON_NO_TESTS in decision.reason_codes
+
+
+def test_code_roots_of_adapter_are_respected():
+    """Корни кода берутся из адаптера: src/ проекта-адаптера тоже код."""
+    decision = route_task(
+        simple_contract(
+            files_allowlist=["src/sample.py"],
+            commands_allowlist=["git diff --check"],
+        ),
+        MODELS,
+        clock=CLOCK,
+        code_roots=("src/",),
+    )
+    assert decision.route == ROUTE_PLANNER
+    assert REASON_NO_TESTS in decision.reason_codes
+
+
 def test_previous_failure_counter_forces_planner():
     reasons = collect_reasons(simple_contract(), previous_failures=2)
     assert REASON_EXECUTOR_RETRY in reasons
