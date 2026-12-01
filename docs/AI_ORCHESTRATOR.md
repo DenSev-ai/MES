@@ -103,7 +103,16 @@ inbox → processing → completed | failed
 
 ## 7. Журнал и метрики
 
-`journal.jsonl` — одна JSON-строка на событие: `run.created`, `task.validated`, `route.decided`, `worktree.created`, `order.created`, `order.revised`, `model.called`, `model.error`, `model.retry`, `model.switched`, `executor.done|return|blocked`, `verifier.checks`, `budget.warning`, `budget.blocked`, `run.max_returns`, `run.completed`, `run.failed`, `run.dry_run`, `worktree.committed`.
+`journal.jsonl` — одна JSON-строка на событие. Полный перечень:
+
+- запуск и проверка: `run.created`, `task.validated`, `task.rejected`, `route.decided`, `run.duplicate`, `run.manual_confirmation_required`;
+- изоляция и наряд: `worktree.created`, `worktree.committed`, `order.created`, `order.revised`;
+- модели: `model.called`, `model.error`, `model.retry`, `model.switched`;
+- исполнитель: `executor.done`, `executor.return`, `executor.blocked`;
+- проверки и бюджет: `verifier.checks`, `budget.warning`, `budget.blocked`;
+- остановки и итог: `run.stopped`, `run.max_returns`, `run.completed`, `run.failed`, `run.dry_run`, `run.dry_run_finished`.
+
+Пробный прогон (`--dry-run`) не считается провалом: он пишет `run.dry_run`, затем `run.dry_run_finished`, в `metrics.json` поле `success` равно `null`, и задание не регистрируется в `index.json` (повторный запуск не блокируется) — MES-D231.
 
 Поля записи закрыты схемой `schemas/journal.schema.json`: `ts`, `event`, `task_id`, `model`, `purpose`, `cost_usd`, `tokens_in`, `tokens_out`, `prompt_chars`, `response_chars`, `status`, `reason`, `error_code`, `attempt`, `returns`, `rounds`, `checks_total`, `checks_failed`, `duration_seconds`, `detail`. Полные тексты запросов и ответов, ключи и ПД в журнал попасть не могут: поле не разрешено схемой, а верификатор проверяет журнал по схеме.
 

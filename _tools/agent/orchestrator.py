@@ -808,7 +808,7 @@ class Orchestrator:
         self.journal(
             run.run_dir,
             run.task_id,
-            "run.completed" if run.state == STATE_COMPLETED else "run.failed",
+            _completion_event(run.stop_reason),
             status=run.state,
             reason=run.stop_reason,
             cost_usd=round(run.cost_usd, 6),
@@ -913,7 +913,9 @@ class Orchestrator:
         """Метрики эффективности до оценки: расход, круги, возвраты, успех."""
         metrics = {
             "task_id": run.task_id,
-            "success": document["state"] == STATE_COMPLETED,
+            "success": (
+                None if document["stop_reason"] == STOP_DRY_RUN else document["state"] == STATE_COMPLETED
+            ),
             "stop_reason": document["stop_reason"],
             "route": document["route"],
             "models": document["models"],
@@ -1000,6 +1002,15 @@ class Orchestrator:
         path = run.run_dir / REPORT_NAME
         path.write_text("\n".join(lines), encoding="utf-8")
         return path
+
+
+def _completion_event(stop_reason: str) -> str:
+    """Финальное событие журнала: пробный прогон не считается провалом (MES-D231)."""
+    if stop_reason == STOP_DRY_RUN:
+        return "run.dry_run_finished"
+    if stop_reason == STOP_VERIFIED:
+        return "run.completed"
+    return "run.failed"
 
 
 def _unique(values: Iterable[str]) -> list[str]:

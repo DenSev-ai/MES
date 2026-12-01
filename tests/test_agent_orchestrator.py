@@ -296,6 +296,12 @@ def test_dry_run_does_not_call_models_or_create_worktree(tmp_path: Path):
     assert not worktrees.exists() or not any(worktrees.iterdir())
     assert orchestrator.registered_ids() == ()
     assert (result.run_dir / "decision.json").is_file()
+    journal = journal_text(result.run_dir)
+    assert "run.dry_run_finished" in journal
+    assert "run.failed" not in journal
+    metrics = json.loads((result.run_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["success"] is None
+    assert metrics["stop_reason"] == STOP_DRY_RUN
 
 
 def test_completed_task_is_not_run_twice(tmp_path: Path):
