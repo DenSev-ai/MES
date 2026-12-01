@@ -418,6 +418,91 @@ def test_missing_context_rule_ignores_plain_returns():
     ) == ["_tools/agent/config.py"]
 
 
+def test_report_without_changes_does_not_point_to_missing_diff(tmp_path: Path):
+    """D-11: без изменений report.md и result.json не указывают diff.patch."""
+    task_id = "agent-diff-empty-1"
+    responses = {"executor": [return_answer(task_id)]}
+    orchestrator, _, _, _ = build_agent(tmp_path, responses)
+    task_path = write_task_file(
+        tmp_path / "task.md",
+        task_id=task_id,
+        files_allowlist=["src/sample.py"],
+        commands_allowlist=["python -m pytest -q tests/test_sample.py"],
+    )
+
+    result = orchestrator.run(task_path)
+
+    assert not (result.run_dir / "diff.patch").exists()
+    document = json.loads((result.run_dir / "result.json").read_text(encoding="utf-8"))
+    assert document["assisted"]["diff"] == ""
+    assert result.to_dict()["diff"] == ""
+    report = (result.run_dir / "report.md").read_text(encoding="utf-8")
+    assert "diff не сформирован: изменений нет" in report
+    assert "Diff: diff.patch" not in report
+
+
+def test_blocked_run_without_diff_has_no_diff_reference(tmp_path: Path):
+    """D-11: заблокированный прогон без diff не ссылается на файл."""
+    task_id = "agent-diff-blocked-1"
+    responses = {
+        "executor": [
+            exec_answer(
+                task_id,
+                changes=[
+                    {"path": "src/sample.py", "content": NEW_CONTENT},
+                    {"path": "src/вне-списка.py", "content": "x = 1\n"},
+                ],
+            )
+        ]
+    }
+    orchestrator, _, _, _ = build_agent(tmp_path, responses)
+    task_path = write_task_file(
+        tmp_path / "task.md",
+        task_id=task_id,
+        files_allowlist=["src/sample.py"],
+        commands_allowlist=["python -m pytest -q tests/test_sample.py"],
+    )
+
+    result = orchestrator.run(task_path)
+
+    assert result.stop_reason == STOP_EXECUTOR
+    assert not (result.run_dir / "diff.patch").exists()
+    document = json.loads((result.run_dir / "result.json").read_text(encoding="utf-8"))
+    assert document["assisted"]["diff"] == ""
+    report = (result.run_dir / "report.md").read_text(encoding="utf-8")
+    assert "diff не сформирован: изменений нет" in report
+
+
+def test_successful_run_reports_created_diff(tmp_path: Path):
+    """D-11: при реальном изменении diff.patch указан в result.json и report.md."""
+    task_id = "agent-diff-created-1"
+    responses = {
+        "executor": [
+            exec_answer(task_id, changes=[{"path": "src/sample.py", "content": NEW_CONTENT}])
+        ]
+    }
+    orchestrator, _, _, _ = build_agent(tmp_path, responses)
+    task_path = write_task_file(
+        tmp_path / "task.md",
+        task_id=task_id,
+        files_allowlist=["src/sample.py"],
+        commands_allowlist=["python -m pytest -q tests/test_sample.py"],
+    )
+
+    result = orchestrator.run(task_path)
+
+    assert result.state == STATE_COMPLETED, result.errors
+    diff_path = result.run_dir / "diff.patch"
+    assert diff_path.is_file()
+    assert "strip" in diff_path.read_text(encoding="utf-8")
+    document = json.loads((result.run_dir / "result.json").read_text(encoding="utf-8"))
+    assert document["assisted"]["diff"] == "diff.patch"
+    assert result.diff_path == diff_path
+    report = (result.run_dir / "report.md").read_text(encoding="utf-8")
+    assert "Diff: diff.patch." in report
+    assert "diff не сформирован" not in report
+
+
 def test_budget_100_percent_blocks_new_model_calls(tmp_path: Path):
     task_id = "agent-budget-1"
     orchestrator, _, transport, _ = build_agent(tmp_path, standard_responses(task_id))

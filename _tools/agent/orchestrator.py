@@ -870,6 +870,7 @@ class Orchestrator:
                 diff = workspace.diff_text(run.worktree.path, run.worktree.base_ref)
                 diff_path = run.run_dir / DIFF_NAME
                 diff_path.write_text(diff, encoding="utf-8")
+                run.diff_written = True
                 run.assisted = ASSISTED_AWAITING
                 self.journal(
                     run.run_dir,
@@ -954,7 +955,8 @@ class Orchestrator:
             "assisted": {
                 "status": run.assisted or ASSISTED_NOT_NEEDED,
                 "branch": run.worktree.branch if run.worktree else "",
-                "diff": DIFF_NAME if run.worktree else "",
+                # Файл указывается только если он действительно создан (MES-D238, D-11).
+                "diff": DIFF_NAME if run.diff_written else "",
                 "worktree": str(run.worktree.path) if run.worktree else "",
             },
             "budget": {
@@ -1094,7 +1096,9 @@ class Orchestrator:
                     else "ветка не создавалась."
                 ),
                 "Merge, tag и push автоматически не выполнялись: нужно подтверждение пользователя.",
-                f"Diff: {DIFF_NAME}." if document["assisted"].get("diff") else "Diff не сформирован.",
+                f"Diff: {DIFF_NAME}."
+                if document["assisted"].get("diff")
+                else "diff не сформирован: изменений нет",
                 "",
             ]
         )
@@ -1146,6 +1150,7 @@ class _Run:
     assisted: str = ""
     improve_after_check: bool = False
     changed_files: tuple[str, ...] = ()
+    diff_written: bool = False
 
     @property
     def task_id(self) -> str:
