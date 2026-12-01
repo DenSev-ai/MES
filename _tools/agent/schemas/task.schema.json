@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "task.schema.json",
+  "title": "Контракт задания MES для оркестратора",
+  "description": "Нормализованное задание после проверки (раздел 5 задания). Перечень полей закрыт: неизвестные поля не меняют смысл задания молча.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "task_id",
+    "task_type",
+    "priority",
+    "objective",
+    "files_allowlist",
+    "commands_allowlist",
+    "acceptance",
+    "budget_usd",
+    "max_rounds",
+    "flags"
+  ],
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+    },
+    "task_type": {
+      "type": "string",
+      "enum": [
+        "monitoring",
+        "planning",
+        "coding",
+        "testing",
+        "campaign",
+        "reporting",
+        "maintenance"
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["urgent", "normal", "low"]
+    },
+    "objective": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 500
+    },
+    "files_allowlist": {
+      "type": "array",
+      "minItems": 0,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "commands_allowlist": {
+      "type": "array",
+      "minItems": 0,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "acceptance": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "budget_usd": {"type": "number", "minimum": 0.0, "maximum": 50.0},
+    "max_rounds": {"type": "integer", "minimum": 1, "maximum": 5},
+    "flags": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["previous_failures"],
+      "properties": {
+        "touches_db": {"type": "boolean"},
+        "security": {"type": "boolean"},
+        "new_surface": {"type": "boolean"},
+        "ambiguous": {"type": "boolean"},
+        "external_actions": {"type": "boolean"},
+        "cross_module": {"type": "boolean"},
+        "previous_failures": {"type": "integer", "minimum": 0}
+      }
+    },
+    "source": {"type": "string"},
+    "body": {"type": "string"},
+    "requires_manual_confirmation": {"type": "boolean"}
+  }
+}
