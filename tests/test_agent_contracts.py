@@ -180,6 +180,22 @@ def test_missing_file_gives_clear_issue(tmp_path: Path):
     assert result.errors[0].code == "not_found"
 
 
+def test_nested_mapping_is_rejected_with_clear_error():
+    """MES-D232: вложенные словари запрещены явной ошибкой, а не «сплющиванием»."""
+    text = "---\ntask_id: nested-1\ntask_type: coding\nmeta:\n  owner: кто-то\n---\n"
+    with pytest.raises(TaskParseError) as exc:
+        parse_task_document(text)
+    assert exc.value.code == "nested_mapping"
+    assert "вложен" in str(exc.value).lower() or "не поддерж" in str(exc.value).lower()
+
+
+def test_deeply_nested_mapping_is_rejected_too():
+    text = "---\ntask_id: nested-2\ntask_type: coding\nflags:\n    enabled: true\n---\n"
+    with pytest.raises(TaskParseError) as exc:
+        parse_task_document(text)
+    assert exc.value.code == "nested_mapping"
+
+
 def test_parse_error_for_broken_front_matter():
     with pytest.raises(TaskParseError) as exc:
         parse_task_document("task_id: broken\n")

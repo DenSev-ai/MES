@@ -306,6 +306,12 @@ def parse_front_matter(text: str) -> tuple[dict[str, Any], str]:
                     )
             data[current_key].append(_parse_scalar(stripped[2:]))
             continue
+        if line[:1] in (" ", "\t"):
+            raise TaskParseError(
+                "nested_mapping",
+                "Вложенные словари во front matter не поддерживаются: "
+                f"строка с отступом «{stripped[:40]}»",
+            )
         if ":" not in stripped:
             raise TaskParseError("bad_yaml", f"Строка без ключа: {stripped[:60]}")
         key, _, value = stripped.partition(":")
