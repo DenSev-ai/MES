@@ -23,7 +23,7 @@
 | `llm.py` | OpenRouter и mock-транспорт (работа без сети) |
 | `orchestrator.py` | состояния, круги, возвраты, Assisted-режим, журнал, метрики, отчёт |
 | `retention.py` | очистка накопленных данных старше 15 дней |
-| `cli.py`, `__main__.py` | команды `python -m _tools.agent ...` |
+| `cli.py`, `__main__.py` | команды `python -m _tools.agent ...` (покрыты `tests/test_agent_cli.py`) |
 | `adapters/mes.py` | адаптер проекта MES |
 | `schemas/*.json` | схемы задания, наряда, итога и журнала |
 
@@ -193,6 +193,7 @@ inbox → processing → completed | failed
 .\.venv\Scripts\python.exe -m pytest -q                                  # весь набор MES
 .\.venv\Scripts\python.exe -m pytest -q tests/test_agent_orchestrator.py # полный цикл
 .\.venv\Scripts\python.exe -m pytest -q tests/test_agent_verifier.py     # арбитр
+.\.venv\Scripts\python.exe -m pytest -q tests/test_agent_cli.py          # команды CLI
 ```
 
 Все тесты работают без сети и без реальных ключей: транспорты моделей подменяются `MockTransport`, временные репозитории создаются в `tmp_path`.

@@ -29,31 +29,49 @@ DEFAULT_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ADAPTER = "mes"
 
 
+def _common_parser() -> argparse.ArgumentParser:
+    """Общие параметры: работают и до команды, и после неё."""
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument(
+        "--project-root",
+        default=argparse.SUPPRESS,
+        help="корень проекта (по умолчанию — каталог пакета)",
+    )
+    parser.add_argument(
+        "--adapter", default=argparse.SUPPRESS, help="адаптер проекта"
+    )
+    parser.add_argument(
+        "--runs-dir", default=argparse.SUPPRESS, help="каталог накопленных данных"
+    )
+    parser.add_argument(
+        "--worktrees-dir",
+        default=argparse.SUPPRESS,
+        help="каталог worktree вне проекта",
+    )
+    parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="вывод в JSON")
+    return parser
+
+
 def build_parser() -> argparse.ArgumentParser:
+    common = _common_parser()
     parser = argparse.ArgumentParser(
         prog="python -m _tools.agent",
         description="Внутренний оркестратор двухмодельной схемы (Assisted-режим)",
+        parents=[common],
     )
     parser.add_argument("--version", action="version", version=f"agent {AGENT_VERSION}")
-    parser.add_argument(
-        "--project-root",
-        default=str(DEFAULT_PROJECT_ROOT),
-        help="корень проекта (по умолчанию — каталог пакета)",
-    )
-    parser.add_argument("--adapter", default=DEFAULT_ADAPTER, help="адаптер проекта")
-    parser.add_argument("--runs-dir", default=None, help="каталог накопленных данных")
-    parser.add_argument("--worktrees-dir", default=None, help="каталог worktree вне проекта")
-    parser.add_argument("--json", action="store_true", help="вывод в JSON")
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    validate = subparsers.add_parser("validate-task", help="проверить контракт задания")
+    validate = subparsers.add_parser(
+        "validate-task", parents=[common], help="проверить контракт задания"
+    )
     validate.add_argument("task", help="файл задания (YAML front matter или JSON)")
 
-    route = subparsers.add_parser("route", help="показать маршрут задания")
+    route = subparsers.add_parser("route", parents=[common], help="показать маршрут задания")
     route.add_argument("task", help="файл задания")
 
-    run = subparsers.add_parser("run", help="выполнить задание")
+    run = subparsers.add_parser("run", parents=[common], help="выполнить задание")
     run.add_argument("task", help="файл задания")
     run.add_argument("--budget-usd", type=float, default=None, help="недельный бюджет, $")
     run.add_argument("--max-rounds", type=int, default=None, help="кругов исполнителя")
@@ -65,18 +83,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="подтверждение пользователя для заданий с внешними действиями",
     )
 
-    verify = subparsers.add_parser("verify", help="проверить сохранённый прогон")
+    verify = subparsers.add_parser(
+        "verify", parents=[common], help="проверить сохранённый прогон"
+    )
     verify.add_argument("run_dir", help="каталог прогона")
 
-    clean = subparsers.add_parser("cleanup", help="очистить данные старше срока")
+    clean = subparsers.add_parser(
+        "cleanup", parents=[common], help="очистить данные старше срока"
+    )
     clean.add_argument("--older-than", default="15d", help="срок хранения, например 15d")
     clean.add_argument("--dry-run", action="store_true", help="только показать, что удалится")
 
-    inbox = subparsers.add_parser("inbox", help="обработать задания из папки inbox")
+    inbox = subparsers.add_parser(
+        "inbox", parents=[common], help="обработать задания из папки inbox"
+    )
     inbox.add_argument("--limit", type=int, default=10, help="сколько заданий взять")
     inbox.add_argument("--dry-run", action="store_true", help="только маршрут, без моделей")
     inbox.add_argument("--mock", action="store_true", help="вызовы моделей заменены mock")
     return parser
+
+
+def normalize_args(args: argparse.Namespace) -> argparse.Namespace:
+    """Подставляет значения по умолчанию: общие параметры могли не задаваться."""
+    args.project_root = getattr(args, "project_root", str(DEFAULT_PROJECT_ROOT))
+    args.adapter = getattr(args, "adapter", DEFAULT_ADAPTER)
+    args.runs_dir = getattr(args, "runs_dir", None)
+    args.worktrees_dir = getattr(args, "worktrees_dir", None)
+    args.json = bool(getattr(args, "json", False))
+    return args
 
 
 def create_orchestrator(args: argparse.Namespace) -> Orchestrator:
@@ -238,7 +272,7 @@ COMMANDS = {
 def main(argv: Sequence[str] | None = None) -> int:
     _setup_stdout()
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = normalize_args(parser.parse_args(argv))
     handler = COMMANDS.get(args.command)
     if handler is None:  # pragma: no cover - argparse не допускает неизвестных команд
         parser.error(f"неизвестная команда {args.command}")
