@@ -31,7 +31,7 @@
 
 Формат задания после решения MES-D233: **front matter — машинный контракт оркестратора**, а существующий формат `MES_*_TASK.md` (исходное состояние → решения → объём → требования → тесты → не входит → формат отчёта) остаётся основным для ручных заданий человеку и модели в чате. Правила не дублируются: требования и критерии живут в задании, а front matter описывает только машинные рамки запуска (что можно менять, чем проверять, сколько тратить). Автоматический конвертер между форматами не вводится.
 
-Файл задания — YAML-подобный front matter или JSON. Обязательные поля: `task_id`, `task_type`, `priority`, `objective`, `files_allowlist`, `commands_allowlist`, `acceptance`, `budget_usd`, `max_rounds`. Необязательные признаки: `touches_db`, `security`, `new_surface`, `ambiguous`, `external_actions`, `cross_module`, `previous_failures`.
+Файл задания — YAML-подобный front matter или JSON. Обязательные поля: `task_id`, `task_type`, `priority`, `objective`, `files_allowlist`, `commands_allowlist`, `acceptance`, `budget_usd`, `max_rounds`. Необязательные признаки: `touches_db`, `security`, `new_surface`, `ambiguous`, `external_actions`, `cross_module`, `previous_failures`. Необязательное поле `read_files` (MES-D236) — файлы только для чтения.
 
 ```markdown
 ---
@@ -42,6 +42,8 @@ objective: Дополнить проверку пустого списка в с
 files_allowlist:
   - app/services/groups.py
   - tests/test_groups.py
+read_files:
+  - app/domain/entities.py
 commands_allowlist:
   - python -m pytest -q tests/test_groups.py
 acceptance:
@@ -54,6 +56,8 @@ max_rounds: 3
 ```
 
 Проверки до запуска моделей: обязательные поля, закрытый перечень полей (неизвестное поле — ошибка), `task_type`, уникальность `task_id`, непустой allowlist для меняющих файлы заданий, запрещённые пути (решения, стандарт, требования, данные, `.venv`), разрешённые команды, границы бюджета и кругов, отсутствие ПД и секретов. Некорректное задание не запускается и даёт понятный код ошибки (`unknown_field`, `bad_task_type`, `empty_allowlist`, `denied_path`, `personal_data_detected`, `secret_detected` и т. д.).
+
+Read-only контекст (`read_files`, MES-D236) — необязательный список относительных путей внутри проекта. Такие файлы передаются планировщику и исполнителю только для чтения и не считаются файлами изменения: пересечение с `files_allowlist` даёт ошибку `read_file_in_allowlist`. Для чтения запрещены `.env`, `secrets.bin`, `data/`, `data_test*`, `backups*`, `secrets*`, базы (`*.db`, `*.sqlite*`, `*.db3`), дампы, резервные копии и ключи (`*.pem`, `*.key`, `*.pfx`, `*.p12`) — код `denied_secret_path`. В `task.json`, `order_vN.json` и журнале (`readonly.context`) сохраняются только пути; содержимое не записывается.
 
 Внешние действия (публикация, рассылка, реклама, Telegram, SMTP) — отдельный признак: задание выполняется только с `--confirm-external`.
 
@@ -72,8 +76,8 @@ inbox → processing → completed | failed
 3. блокировки: повтор, внешние действия без подтверждения, исчерпанный бюджет;
 4. снимок основной копии (`baseline`), создание worktree вне проекта на ветке `auto/<task_id>`;
 5. наряд (`order_v1.json`) или прямой наряд для простого маршрута;
-6. круги исполнителя: правки → команды → проверка; замечания проверки передаются в следующий круг, возврат — в планировщик;
-7. при успехе — коммит в изолированной ветке, `diff.patch`, `report.md`, `metrics.json`;
+6. круги исполнителя: правки → команды → проверка; замечания проверки передаются в следующий круг; возврат уходит в планировщик, кроме возврата с кодом `missing_context` — тогда сильная модель не вызывается, задача останавливается и пользователь получает список недостающих read-only файлов (MES-D237);
+7. при успехе — коммит в изолированной ветке, `diff.patch` (только при наличии изменений), `report.md`, `metrics.json`;
 8. ожидание подтверждения пользователя (`awaiting_confirmation`); merge, tag и push не выполняются.
 
 ## 5. Каталог прогона
@@ -89,7 +93,7 @@ inbox → processing → completed | failed
     journal.jsonl    журнал без текстов запросов и ответов
     report.md        технический отчёт
     metrics.json     расход, длительность, модели, возвраты, успех
-    diff.patch       изменения изолированной ветки
+    diff.patch       изменения изолированной ветки (только если есть изменения)
     task_source.md   исходный файл задания из inbox
 ```
 
@@ -107,12 +111,14 @@ inbox → processing → completed | failed
 
 `journal.jsonl` — одна JSON-строка на событие. Полный перечень:
 
-- запуск и проверка: `run.created`, `task.validated`, `task.rejected`, `route.decided`, `run.duplicate`, `run.manual_confirmation_required`;
+- запуск и проверка: `run.created`, `task.validated`, `readonly.context`, `task.rejected`, `route.decided`, `run.duplicate`, `run.manual_confirmation_required`;
 - изоляция и наряд: `worktree.created`, `worktree.committed`, `order.created`, `order.revised`;
 - модели: `model.called`, `model.error`, `model.retry`, `model.switched`;
 - исполнитель: `executor.done`, `executor.return`, `executor.blocked`;
 - проверки и бюджет: `verifier.checks`, `budget.warning`, `budget.blocked`;
-- остановки и итог: `run.stopped`, `run.max_returns`, `run.completed`, `run.failed`, `run.dry_run`, `run.dry_run_finished`.
+- остановки и итог: `run.stopped`, `run.max_returns`, `run.missing_context`, `run.completed`, `run.failed`, `run.dry_run`, `run.dry_run_finished`.
+
+`readonly.context` фиксирует только пути read-only файлов (`files_count`, `detail`), содержимое не журналируется. `run.missing_context` пишет код причины, число возвратов и стоимость; полный список недостающих путей — в `returns/return_N.json` и `report.md` (MES-D237).
 
 Пробный прогон (`--dry-run`) не считается провалом: он пишет `run.dry_run`, затем `run.dry_run_finished`, в `metrics.json` поле `success` равно `null`, и задание не регистрируется в `index.json` (повторный запуск не блокируется) — MES-D231.
 
@@ -130,6 +136,7 @@ inbox → processing → completed | failed
 | `journal_schema` | посторонние поля в журнале, полные тексты |
 | `changed_files` | отсутствие изменений там, где они обязательны |
 | `allowlist` | файлы вне разрешённого списка |
+| `read_files_unchanged` | изменение read-only файла из `read_files` (MES-D236) |
 | `tests_untouched` | изменение существующих тестов (новые тесты добавлять можно) |
 | `outside_worktree` | изменения в основной копии проекта (ветка, HEAD, рабочее дерево) |
 | `diff_check` | `git diff --check`: пробельные ошибки и конфликтные маркеры |
@@ -169,11 +176,11 @@ inbox → processing → completed | failed
 .\.venv\Scripts\python.exe -m _tools.agent inbox --limit 5
 ```
 
-Коды выхода: `0` — успех или пробный прогон; `1` — прогон или проверка не прошли; `2` — некорректное задание (модели не вызывались); `3` — нужно подтверждение внешних действий; `4` — недельный бюджет исчерпан.
+Коды выхода: `0` — успех или пробный прогон; `1` — прогон или проверка не прошли; `2` — некорректное задание (модели не вызывались); `3` — нужно подтверждение внешних действий; `4` — недельный бюджет исчерпан; `5` — нехватка контекста: нужны `read_files`, сильная модель не вызывалась (MES-D237).
 
 ## 10. Assisted-режим
 
-После успешной проверки оркестратор фиксирует изменения в изолированной ветке `auto/<task_id>`, формирует `diff.patch` и `report.md`, показывает список файлов и результаты тестов. Дальше — только по решению пользователя. Автоматических merge, tag и push нет: операции запрещены в `workspace.assert_git_allowed`, а их появление в журнале или командах ловится верификатором.
+После успешной проверки оркестратор фиксирует изменения в изолированной ветке `auto/<task_id>`, формирует `diff.patch` и `report.md`, показывает список файлов и результаты тестов. Если изменений нет, `diff.patch` не создаётся: `result.json` оставляет поле `assisted.diff` пустым, а `report.md` пишет «diff не сформирован: изменений нет» (MES-D238). Дальше — только по решению пользователя. Автоматических merge, tag и push нет: операции запрещены в `workspace.assert_git_allowed`, а их появление в журнале или командах ловится верификатором.
 
 `--dry-run` и `--mock` позволяют проверить контур без расходов: первый не создаёт ветку и не вызывает модели, второй подменяет вызовы заготовленными ответами (`llm.demo_responses`).
 
@@ -197,6 +204,7 @@ inbox → processing → completed | failed
 4. Worktree после прогона не удаляется автоматически — он нужен для просмотра изменений; удаление выполняется явно (`workspace.remove_worktree`).
 5. Переключение модели реализовано для исполнителя (резерв из конфигурации); при постоянной ошибке сильной модели задача останавливается.
 6. Оценка экономической эффективности схемы не проводилась: журнал и метрики собираются, решение о пересмотре правил — за пользователем.
+7. Существование read-only файлов проверяется при чтении контекста, а не при проверке контракта: отсутствующий файл передаётся модели строкой «файл отсутствует в исходном состоянии», и исполнитель возвращает `missing_context` вместо выдумывания содержимого (MES-D236, MES-D237).
 
 ## 14. Проверки
 

@@ -18,6 +18,7 @@
 | `is_test_command(command)` | является ли команда прогоном тестов |
 | `requires_test_command(contract)` | обязателен ли pytest для этого задания |
 | `context_files(contract, worktree=None, limit_chars=4000)` | содержимое разрешённых файлов для моделей |
+| `readonly_context_files(contract, worktree=None, limit_chars=2000)` | содержимое read-only файлов `read_files` (необязательный метод, MES-D236) |
 | `schema_checks(worktree, contract)` | проверки миграций и схемы БД (`[(имя, ok, пояснение)]`) |
 
 Дополнительно адаптер MES предоставляет `describe()` — описание для документации, отчёта и проверки совместимости.
@@ -37,6 +38,8 @@
 Защищённые пути (`validate_path` → `protected_path`): `.clinerules`, `VIBE_CODING_STANDARD.docx`, `docs/DECISIONS.md`, `docs/ARCHIVE.md`, `docs/STAGE_LOG.md`, `SPECIFICATION.md`, `ARCHITECTURE.md`, `TEST_PLAN.md`. Это правила проекта, реестр решений и канон требований: их изменение — отдельное решение, а не правка исполнителя.
 
 Запрещённые префиксы (`denied_path`): `data/`, `data_test*`, `backups*`, `.venv/`, `.git/`, `secrets*`. Реальные данные, резервные копии и секреты не читаются и не передаются моделям.
+
+Read-only контекст (`readonly_context_files`, MES-D236): адаптер читает только пути из `read_files`, отклонённые `validate_path` пропускает, содержимое обрезается до 2 000 символов, отсутствующий файл передаётся пометкой «файл отсутствует в исходном состоянии». Дополнительно контракт задания запрещает для чтения `.env`, `secrets.bin`, `data/`, `data_test*`, `backups*`, `secrets*`, базы, дампы, резервные копии и файлы ключей (`denied_secret_path`) — такой путь отклоняется до вызова модели.
 
 Разрешённые команды: `python -m pytest`, `.venv/scripts/python.exe -m pytest`, `python -m compileall`, `git diff --check`. Задание может использовать только их; остальное отклоняется при проверке контракта (`command_not_allowed`) или исполнителя.
 
@@ -77,7 +80,7 @@ max_rounds: 2
 2. Объявить `name`, `version`, `api_version = ADAPTER_API_VERSION`, `project_root`, `base_ref`, `test_root`, `code_roots`, `migrations_dir`.
 3. Описать защищённые пути и префиксы (`denylist`, `validate_path`).
 4. Описать разрешённые команды и правило `requires_test_command`.
-5. Реализовать `context_files` (только allowlist, только текст, с ограничением размера) и `schema_checks` (или вернуть пустой список).
+5. Реализовать `context_files` (только allowlist, только текст, с ограничением размера), при необходимости `readonly_context_files` (только `read_files`, без запрещённых путей) и `schema_checks` (или вернуть пустой список).
 6. Зарегистрировать адаптер в `adapters._registry()`: `{"mes": MesAdapter, "<project>": <Project>Adapter}`.
 7. Проверить совместимость: `python -m _tools.agent validate-task задание.md --adapter <project>`.
 8. Написать тесты адаптера по образцу `tests/test_agent_mes_adapter.py`.
