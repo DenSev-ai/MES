@@ -129,6 +129,30 @@ def test_test_file_in_allowlist_counts_as_verification():
     assert REASON_NO_TESTS not in reasons
 
 
+def test_source_and_its_test_are_not_cross_module():
+    """Правка модуля вместе с его тестом — простая задача, а не межмодульная."""
+    decision = route_task(
+        simple_contract(
+            files_allowlist=["app/services/groups.py", "tests/test_groups.py"],
+            commands_allowlist=["python -m pytest -q tests/test_groups.py"],
+        ),
+        MODELS,
+        clock=CLOCK,
+    )
+    assert decision.route == ROUTE_EXECUTOR
+    assert REASON_CROSS_MODULE not in decision.reason_codes
+
+
+def test_two_code_layers_are_cross_module():
+    reasons = collect_reasons(
+        simple_contract(
+            files_allowlist=["app/services/groups.py", "app/web/groups.py"],
+            commands_allowlist=["python -m pytest -q tests/test_groups.py"],
+        )
+    )
+    assert REASON_CROSS_MODULE in reasons
+
+
 def test_previous_failure_counter_forces_planner():
     reasons = collect_reasons(simple_contract(), previous_failures=2)
     assert REASON_EXECUTOR_RETRY in reasons

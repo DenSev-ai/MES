@@ -83,7 +83,20 @@ def _layer(path: str) -> str:
     return parts[0]
 
 
-def collect_reasons(contract: TaskContract, *, previous_failures: int = 0) -> list[str]:
+def _code_layers(paths: list[str], test_root: str) -> set[str]:
+    """Слои кода в allowlist. Тесты — не отдельный слой: правка модуля и его теста
+    это обычная простая задача, а не межмодульное изменение."""
+    layers: set[str] = set()
+    for path in paths:
+        if path.startswith(f"{test_root}/") or "/test_" in path:
+            continue
+        layers.add(_layer(path))
+    return layers
+
+
+def collect_reasons(
+    contract: TaskContract, *, previous_failures: int = 0, test_root: str = "tests"
+) -> list[str]:
     """Собирает основания для сильной модели. Порядок причин постоянен."""
     reasons: list[str] = []
     paths = [path.replace("\\", "/") for path in contract.files_allowlist]
@@ -102,7 +115,7 @@ def collect_reasons(contract: TaskContract, *, previous_failures: int = 0) -> li
         reasons.append(REASON_EXTERNAL_ACTIONS)
     if any(marker in path for path in paths for marker in EXTERNAL_CONTRACT_MARKERS):
         reasons.append(REASON_EXTERNAL_CONTRACT)
-    if contract.cross_module or len({_layer(path) for path in paths}) > 1:
+    if contract.cross_module or len(_code_layers(paths, test_root)) > 1:
         reasons.append(REASON_CROSS_MODULE)
     if len(contract.files_allowlist) > MAX_EXECUTOR_FILES:
         reasons.append(REASON_FILES_OVER_LIMIT)
@@ -123,10 +136,13 @@ def route_task(
     *,
     previous_failures: int = 0,
     clock: Clock | None = None,
+    test_root: str = "tests",
 ) -> RouteDecision:
     """Определяет маршрут задания и модель. Модель не вызывается."""
     moment = (clock or SystemClock()).now()
-    reasons = collect_reasons(contract, previous_failures=previous_failures)
+    reasons = collect_reasons(
+        contract, previous_failures=previous_failures, test_root=test_root
+    )
     if reasons:
         route = ROUTE_PLANNER
         model = models.strong

@@ -277,7 +277,7 @@ class Planner:
                 "bad_plan", "В наряде нет обязательных разделов: " + ", ".join(missing)
             )
         order = Order(
-            task_id=str(payload.get("task_id") or contract.task_id),
+            task_id=contract.task_id,
             version=int(payload.get("version") or version),
             model=str(model or payload.get("model") or ""),
             created_at=str(payload.get("created_at") or self._clock.now().isoformat()),

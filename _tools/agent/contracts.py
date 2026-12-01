@@ -365,6 +365,9 @@ def render_front_matter(data: dict[str, Any]) -> str:
     for name in order:
         value = data[name]
         if isinstance(value, (list, tuple)):
+            if not value:
+                lines.append(f"{name}: []")
+                continue
             lines.append(f"{name}:")
             lines.extend(f"  - {_quote(item)}" for item in value)
         else:

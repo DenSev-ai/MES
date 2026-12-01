@@ -108,6 +108,7 @@ def _git(
             f"git {' '.join(args)} завершился с кодом {completed.returncode}: "
             + (detail[-1] if detail else "без сообщения"),
         )
+    return completed
 
 
 def status_porcelain(repo: Path) -> tuple[str, ...]:

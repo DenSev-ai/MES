@@ -313,7 +313,12 @@ class Orchestrator:
         validation = self.validate(task_path)
         if not validation.ok or validation.contract is None:
             return validation, None
-        decision = route_task(validation.contract, self.config.models, clock=self.clock)
+        decision = route_task(
+            validation.contract,
+            self.config.models,
+            clock=self.clock,
+            test_root=str(getattr(self.adapter, "test_root", "tests")),
+        )
         return validation, decision
 
     def verify(self, run_dir: Path | str) -> VerificationResult:
@@ -409,7 +414,12 @@ class Orchestrator:
             json.dumps(contract.to_dict(), ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        decision = route_task(contract, self.config.models, clock=self.clock)
+        decision = route_task(
+            contract,
+            self.config.models,
+            clock=self.clock,
+            test_root=str(getattr(self.adapter, "test_root", "tests")),
+        )
         write_decision(run_dir, decision)
 
         run = _Run(

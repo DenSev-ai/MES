@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 from _tools.agent.contracts import TaskContract, render_front_matter, validate_task
@@ -140,8 +142,8 @@ def make_contract(adapter=None, **overrides) -> TaskContract:
 
 
 def write_task_file(path: Path, **overrides) -> Path:
+    body = str(overrides.pop("body", "") or "")
     data = make_task(**overrides)
-    body = overrides.pop("body", "") if "body" in overrides else ""
     text = render_front_matter(data) + ("\n\n" + body if body else "\n")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -158,3 +160,87 @@ SAMPLE_PROJECT = {
 def demo_repo(tmp_root: Path) -> Path:
     """Временный проект с одним модулем, тестом и защищённым файлом."""
     return init_repo(tmp_root / "repo", SAMPLE_PROJECT)
+
+
+FIXED_NOW = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+
+
+def plan_answer(task_id: str, *, version: int = 1, files=None, objective: str = "цель работы"):
+    """Ответ планировщика: наряд с восемью разделами."""
+    return json.dumps(
+        {
+            "task_id": task_id,
+            "version": version,
+            "sections": {
+                "objective": objective,
+                "baseline": "исходное состояние файлов передано в наряде",
+                "allowed_files": list(files or []),
+                "forbidden": ["не менять тесты", "не выполнять merge и push"],
+                "steps": ["прочитать файл", "внести небольшое изменение"],
+                "tests": ['python -c "print(1)"'],
+                "acceptance": ["изменение внесено и проверено"],
+                "report_format": "краткий отчёт",
+            },
+        },
+        ensure_ascii=False,
+    )
+
+
+def exec_answer(task_id: str, *, changes=(), commands=(), status: str = "done", **extra):
+    """Ответ исполнителя: изменения, команды, отчёт или возврат."""
+    payload = {
+        "task_id": task_id,
+        "status": status,
+        "changes": [dict(item) for item in changes],
+        "commands": list(commands),
+        "report": {"done": ["правка"], "tests": ["команда выполнена"], "notes": ""},
+    }
+    payload.update(extra)
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def return_answer(task_id: str, *, unexpected: str = "неожиданный случай в файле"):
+    """Ответ исполнителя в виде возврата (раздел 9 задания)."""
+    return json.dumps(
+        {
+            "task_id": task_id,
+            "status": "return",
+            "completed": ["прочитал файл"],
+            "blocked_by": ["нужен доступ к другому модулю"],
+            "unexpected_case": unexpected,
+            "options": ["расширить allowlist", "остановить задачу"],
+            "needed_decision": "расширять ли allowlist",
+        },
+        ensure_ascii=False,
+    )
+
+
+def build_agent(
+    tmp_path: Path,
+    responses: dict | None = None,
+    *,
+    budget_usd: float = 2.0,
+    max_rounds: int = 3,
+    allowed_commands: tuple[str, ...] = ("python -c", "python -m pytest"),
+):
+    """Оркестратор на временном репозитории с mock-транспортом."""
+    from _tools.agent.config import FrozenClock, load_config
+    from _tools.agent.llm import MockTransport
+    from _tools.agent.orchestrator import Orchestrator
+
+    repo = demo_repo(tmp_path)
+    config = load_config(
+        repo,
+        runs_dir=tmp_path / "runs",
+        worktrees_dir=tmp_path / "worktrees",
+        mock=True,
+        budget_usd=budget_usd,
+        max_rounds=max_rounds,
+    )
+    adapter = FakeAdapter(repo, allowed_commands=allowed_commands)
+    transport = MockTransport(responses or {})
+    orchestrator = Orchestrator(
+        config, adapter, transport=transport, clock=FrozenClock(FIXED_NOW)
+    )
+    return orchestrator, adapter, transport, repo
+

@@ -48,6 +48,12 @@ def journal_text(run_dir: Path) -> str:
     return (run_dir / "journal.jsonl").read_text(encoding="utf-8")
 
 
+def planner_task(tmp_path: Path, task_id: str, name: str = "task.md", **overrides) -> Path:
+    """Задание, которое маршрутизируется планировщику (новая функция)."""
+    overrides.setdefault("new_surface", True)
+    return write_task_file(tmp_path / name, task_id=task_id, **overrides)
+
+
 def standard_responses(task_id: str, *, content: str = NEW_CONTENT):
     return {
         "planner": [plan_answer(task_id, files=TASK_FILES)],
@@ -62,7 +68,7 @@ def test_full_cycle_completes_and_awaits_confirmation(tmp_path: Path):
     orchestrator, adapter, transport, repo = build_agent(
         tmp_path, standard_responses(task_id)
     )
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
     status_before = git_status(repo)
     head_before = head(repo)
 
@@ -110,7 +116,7 @@ def test_full_cycle_completes_and_awaits_confirmation(tmp_path: Path):
 def test_journal_keeps_no_prompt_or_response_text(tmp_path: Path):
     task_id = "agent-demo-2"
     orchestrator, _, _, _ = build_agent(tmp_path, standard_responses(task_id))
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
     orchestrator.run(task_path)
 
     text = journal_text(tmp_path / "runs" / task_id)
@@ -165,7 +171,7 @@ def test_change_outside_allowlist_stops_task(tmp_path: Path):
         ],
     }
     orchestrator, _, _, _ = build_agent(tmp_path, responses)
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
 
     result = orchestrator.run(task_path)
 
@@ -187,7 +193,7 @@ def test_two_returns_stop_with_plan_revision(tmp_path: Path):
         "executor": [return_answer(task_id), return_answer(task_id)],
     }
     orchestrator, _, transport, _ = build_agent(tmp_path, responses)
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
 
     result = orchestrator.run(task_path)
 
@@ -208,7 +214,7 @@ def test_budget_100_percent_blocks_new_model_calls(tmp_path: Path):
         json.dumps({"week": week_key(FIXED_NOW), "spent_usd": 2.0, "calls": 9}, ensure_ascii=False),
         encoding="utf-8",
     )
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
 
     result = orchestrator.run(task_path)
 
@@ -225,7 +231,7 @@ def test_budget_80_percent_warns_and_continues(tmp_path: Path):
         json.dumps({"week": week_key(FIXED_NOW), "spent_usd": 1.6, "calls": 4}, ensure_ascii=False),
         encoding="utf-8",
     )
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
 
     result = orchestrator.run(task_path)
 
@@ -243,7 +249,7 @@ def test_transient_error_is_retried_once(tmp_path: Path):
         ],
     }
     orchestrator, _, transport, _ = build_agent(tmp_path, responses)
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
 
     result = orchestrator.run(task_path)
 
@@ -264,7 +270,7 @@ def test_permanent_error_switches_model_from_config(tmp_path: Path):
         ],
     }
     orchestrator, _, transport, _ = build_agent(tmp_path, responses)
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
 
     result = orchestrator.run(task_path)
 
@@ -278,7 +284,7 @@ def test_permanent_error_switches_model_from_config(tmp_path: Path):
 def test_dry_run_does_not_call_models_or_create_worktree(tmp_path: Path):
     task_id = "agent-dry-1"
     orchestrator, _, transport, _ = build_agent(tmp_path, {})
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
 
     result = orchestrator.run(task_path, dry_run=True)
 
@@ -295,7 +301,7 @@ def test_dry_run_does_not_call_models_or_create_worktree(tmp_path: Path):
 def test_completed_task_is_not_run_twice(tmp_path: Path):
     task_id = "agent-duplicate-1"
     orchestrator, _, transport, _ = build_agent(tmp_path, standard_responses(task_id))
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
     first = orchestrator.run(task_path)
     assert first.state == STATE_COMPLETED
     calls_after_first = len(transport.calls)
@@ -354,7 +360,7 @@ def test_inbox_file_starts_task_and_is_moved(tmp_path: Path):
     orchestrator, _, _, _ = build_agent(tmp_path, standard_responses(task_id))
     inbox = orchestrator.config.inbox_dir
     inbox.mkdir(parents=True, exist_ok=True)
-    task_path = write_task_file(inbox / "task.md", task_id=task_id)
+    task_path = planner_task(inbox, task_id)
 
     results = orchestrator.poll_inbox(limit=5)
 
@@ -367,7 +373,7 @@ def test_inbox_file_starts_task_and_is_moved(tmp_path: Path):
 def test_verify_after_success_reports_all_checks_passed(tmp_path: Path):
     task_id = "agent-verify-1"
     orchestrator, _, _, _ = build_agent(tmp_path, standard_responses(task_id))
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
     result = orchestrator.run(task_path)
 
     verification = orchestrator.verify(result.run_dir)
@@ -387,7 +393,7 @@ def test_merge_tag_push_are_blocked(operation: str):
 def test_run_leaves_project_repository_untouched(tmp_path: Path):
     task_id = "agent-isolation-1"
     orchestrator, _, _, repo = build_agent(tmp_path, standard_responses(task_id))
-    task_path = write_task_file(tmp_path / "task.md", task_id=task_id)
+    task_path = planner_task(tmp_path, task_id)
     commits_before = run_git(repo, "rev-list", "--count", "HEAD").strip()
 
     result = orchestrator.run(task_path)
