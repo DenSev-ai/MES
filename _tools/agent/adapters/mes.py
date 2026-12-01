@@ -49,6 +49,8 @@ ALLOWED_COMMANDS = (
 CODE_ROOTS = ("app/", "tests/", "_tools/", "run_mes.py")
 MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 CONTEXT_LIMIT_CHARS = 4000
+# Read-only контекст передаётся модели в необходимом объёме (MES-D236, D-9).
+READONLY_CONTEXT_LIMIT_CHARS = 2000
 
 
 def _normalize(path: str) -> str:
@@ -117,12 +119,40 @@ class MesAdapter:
         limit_chars: int = CONTEXT_LIMIT_CHARS,
     ) -> dict[str, str]:
         """Содержимое разрешённых файлов. Защищённые и бинарные не читаются."""
-        base = self._base(worktree).resolve()
-        result: dict[str, str] = {}
+        allowed: list[str] = []
         for raw_path in getattr(contract, "files_allowlist", ()):
             path = _normalize(raw_path)
             if self.validate_path(path):
                 continue
+            allowed.append(path)
+        return self._read_files(allowed, worktree, limit_chars)
+
+    def readonly_context_files(
+        self,
+        contract: Any,
+        *,
+        worktree: Path | None = None,
+        limit_chars: int = READONLY_CONTEXT_LIMIT_CHARS,
+    ) -> dict[str, str]:
+        """Справочные read-only файлы: пути без секретов, содержимое с лимитом."""
+        paths: list[str] = []
+        for raw_path in getattr(contract, "read_files", ()):
+            path = _normalize(raw_path)
+            if self.validate_path(path):
+                continue
+            paths.append(path)
+        return self._read_files(paths, worktree, limit_chars)
+
+    def _read_files(
+        self,
+        paths: Iterable[str],
+        worktree: Path | None,
+        limit_chars: int,
+    ) -> dict[str, str]:
+        """Читает текстовые файлы внутри проекта; содержимое обрезается по лимиту."""
+        base = self._base(worktree).resolve()
+        result: dict[str, str] = {}
+        for path in paths:
             target = (base / path).resolve()
             if target != base and base not in target.parents:
                 continue

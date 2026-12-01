@@ -53,7 +53,10 @@ OPTIONAL_BOOLEAN_FIELDS = (
     "external_actions",
     "cross_module",
 )
-TASK_FIELDS = REQUIRED_FIELDS + OPTIONAL_BOOLEAN_FIELDS + ("previous_failures",)
+TASK_FIELDS = REQUIRED_FIELDS + OPTIONAL_BOOLEAN_FIELDS + (
+    "previous_failures",
+    "read_files",
+)
 
 TASK_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,63}$")
 MAX_OBJECTIVE_CHARS = 500
@@ -72,6 +75,37 @@ DEFAULT_DENIED_PATHS = (
     "secrets.bin",
 )
 DEFAULT_DENIED_PREFIXES = ("data/", ".venv/", ".git/", ".env", "backups")
+
+# Read-only контекст (MES-D236, дефект D-9): справочные файлы передаются модели,
+# но менять их нельзя. Для чтения запрещены секретные каталоги, базы, дампы,
+# резервные копии и ключи — даже если путь не входит в allowlist изменений.
+READ_ONLY_DENIED_PREFIXES = (
+    "data/",
+    "data_test",
+    "backups/",
+    "backup/",
+    "secrets/",
+    "secret/",
+    ".git/",
+    ".venv/",
+    ".env",
+)
+READ_ONLY_DENIED_NAMES = ("secrets.bin", ".env")
+READ_ONLY_DENIED_SUFFIXES = (
+    ".db",
+    ".sqlite",
+    ".sqlite3",
+    ".db3",
+    ".bak",
+    ".backup",
+    ".dump",
+    ".bin",
+    ".pem",
+    ".key",
+    ".pfx",
+    ".p12",
+    ".env",
+)
 
 DEFAULT_ALLOWED_COMMANDS = (
     "python -m pytest",
@@ -394,6 +428,7 @@ class TaskContract:
     priority: str
     objective: str
     files_allowlist: tuple[str, ...] = ()
+    read_files: tuple[str, ...] = ()
     commands_allowlist: tuple[str, ...] = ()
     acceptance: tuple[str, ...] = ()
     budget_usd: float = 0.0
@@ -430,6 +465,7 @@ class TaskContract:
             "priority": self.priority,
             "objective": self.objective,
             "files_allowlist": list(self.files_allowlist),
+            "read_files": list(self.read_files),
             "commands_allowlist": list(self.commands_allowlist),
             "acceptance": list(self.acceptance),
             "budget_usd": self.budget_usd,
@@ -455,6 +491,7 @@ class TaskContract:
             "task_type": self.task_type,
             "priority": self.priority,
             "files": len(self.files_allowlist),
+            "read_files": len(self.read_files),
             "commands": len(self.commands_allowlist),
             "acceptance": len(self.acceptance),
             "budget_usd": self.budget_usd,
@@ -533,6 +570,33 @@ def _path_problem(path: str, adapter: Any | None) -> str | None:
         return "denied_path"
     if any(normalized.startswith(prefix) for prefix in DEFAULT_DENIED_PREFIXES):
         return "denied_path"
+    return None
+
+
+def _read_path_problem(path: str, adapter: Any | None) -> str | None:
+    """Проверка пути read-only файла: справочный контекст без секретов и данных.
+
+    Read-only файл не является файлом изменения, но его содержимое уходит
+    модели. Поэтому запрещены не только пути allowlist-политики, но и
+    секретные каталоги, базы, дампы, резервные копии и файлы ключей.
+    """
+    problem = _path_problem(path, adapter)
+    if problem:
+        return problem
+    normalized = str(path).replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    lowered = normalized.lower()
+    name = Path(lowered).name
+    parents = {part for part in Path(lowered).parts[:-1]}
+    if name in READ_ONLY_DENIED_NAMES or name.startswith(".env."):
+        return "denied_secret_path"
+    if parents & {"secrets", "secret", "backups", "backup", "data", "data_test"}:
+        return "denied_secret_path"
+    if any(lowered.startswith(prefix) for prefix in READ_ONLY_DENIED_PREFIXES):
+        return "denied_secret_path"
+    if any(lowered.endswith(suffix) for suffix in READ_ONLY_DENIED_SUFFIXES):
+        return "denied_secret_path"
     return None
 
 
@@ -649,6 +713,7 @@ def validate_task(
         )
 
     files = _as_str_list(data.get("files_allowlist"), "files_allowlist", errors)
+    read_files = _as_str_list(data.get("read_files"), "read_files", errors)
     commands = _as_str_list(data.get("commands_allowlist"), "commands_allowlist", errors)
     acceptance = _as_str_list(data.get("acceptance"), "acceptance", errors)
 
@@ -681,6 +746,29 @@ def validate_task(
                     "commands_allowlist",
                 )
             )
+
+    # Read-only контекст (MES-D236): пути только внутри проекта, без секретов,
+    # данных, баз и резервных копий; такие файлы не входят в allowlist изменений.
+    for path in read_files:
+        problem = _read_path_problem(path, adapter)
+        if problem:
+            errors.append(
+                Issue(
+                    problem,
+                    f"Путь «{path}» запрещён для чтения ({problem})",
+                    "read_files",
+                )
+            )
+    both = sorted(set(read_files) & set(files))
+    if both:
+        errors.append(
+            Issue(
+                "read_file_in_allowlist",
+                "Файл не может быть одновременно read-only и разрешённым для изменения: "
+                + ", ".join(both),
+                "read_files",
+            )
+        )
 
     if not acceptance:
         errors.append(Issue("empty_acceptance", "acceptance не может быть пустым", "acceptance"))
@@ -793,6 +881,7 @@ def validate_task(
             priority=priority,
             objective=objective,
             files_allowlist=files,
+            read_files=read_files,
             commands_allowlist=commands,
             acceptance=acceptance,
             budget_usd=float(budget or 0.0),

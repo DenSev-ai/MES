@@ -241,6 +241,109 @@ def test_return_strings_are_saved_without_splitting(tmp_path: Path):
     assert payload["reason_code"] == "missing_context"
 
 
+def test_read_only_context_is_passed_and_recorded_without_content(tmp_path: Path):
+    """D-9: read-only файл виден исполнителю, но не считается файлом изменения."""
+    task_id = "agent-readonly-1"
+    responses = {
+        "executor": [
+            exec_answer(task_id, changes=[{"path": "src/sample.py", "content": NEW_CONTENT}])
+        ]
+    }
+    orchestrator, _, transport, _ = build_agent(tmp_path, responses)
+    task_path = write_task_file(
+        tmp_path / "task.md",
+        task_id=task_id,
+        files_allowlist=["src/sample.py"],
+        read_files=["docs/guide.md"],
+    )
+
+    result = orchestrator.run(task_path)
+
+    assert result.state == STATE_COMPLETED, result.errors
+    prompt = transport.calls[0].prompt
+    assert "docs/guide.md (только для чтения)" in prompt
+    assert "справочный текст для исполнителя" in prompt
+
+    task_document = json.loads((result.run_dir / "task.json").read_text(encoding="utf-8"))
+    assert task_document["read_files"] == ["docs/guide.md"]
+    order = json.loads((result.run_dir / "order_v1.json").read_text(encoding="utf-8"))
+    assert order["read_files"] == ["docs/guide.md"]
+
+    journal = journal_text(result.run_dir)
+    assert "readonly.context" in journal
+    assert "docs/guide.md" in journal
+    assert "справочный текст для исполнителя" not in journal
+    assert "справочный текст для исполнителя" not in (
+        result.run_dir / "report.md"
+    ).read_text(encoding="utf-8")
+    # Read-only файл не изменился в изолированной ветке.
+    worktree = Path(result.worktree)
+    assert (worktree / "docs" / "guide.md").read_text(encoding="utf-8") == (
+        "справочный текст для исполнителя\n"
+    )
+
+
+def test_change_of_read_only_file_is_blocked(tmp_path: Path):
+    """D-9: попытка изменить read-only файл останавливает задачу без записи."""
+    task_id = "agent-readonly-2"
+    responses = {
+        "executor": [
+            exec_answer(
+                task_id,
+                changes=[
+                    {"path": "src/sample.py", "content": NEW_CONTENT},
+                    {"path": "docs/guide.md", "content": "переписано\n"},
+                ],
+            )
+        ]
+    }
+    orchestrator, _, _, _ = build_agent(tmp_path, responses)
+    task_path = write_task_file(
+        tmp_path / "task.md",
+        task_id=task_id,
+        files_allowlist=["src/sample.py"],
+        read_files=["docs/guide.md"],
+    )
+
+    result = orchestrator.run(task_path)
+
+    assert result.state == STATE_FAILED
+    assert result.stop_reason == STOP_EXECUTOR
+    assert any("read_only: docs/guide.md" in error for error in result.errors)
+    worktree = Path(result.worktree)
+    assert (worktree / "docs" / "guide.md").read_text(encoding="utf-8") == (
+        "справочный текст для исполнителя\n"
+    )
+    assert "strip" not in (worktree / "src" / "sample.py").read_text(encoding="utf-8")
+
+
+def test_verifier_flags_changed_read_only_file(tmp_path: Path):
+    """D-9: верификатор блокирует изменение read-only файла."""
+    task_id = "agent-readonly-3"
+    responses = {
+        "executor": [
+            exec_answer(task_id, changes=[{"path": "src/sample.py", "content": NEW_CONTENT}])
+        ]
+    }
+    orchestrator, _, _, _ = build_agent(tmp_path, responses)
+    task_path = write_task_file(
+        tmp_path / "task.md",
+        task_id=task_id,
+        files_allowlist=["src/sample.py"],
+        read_files=["docs/guide.md"],
+    )
+    result = orchestrator.run(task_path)
+    assert result.state == STATE_COMPLETED, result.errors
+
+    (Path(result.worktree) / "docs" / "guide.md").write_text("подмена\n", encoding="utf-8")
+    verification = orchestrator.verify(result.run_dir)
+
+    checks = {check.name: check for check in verification.checks}
+    assert "read_files_unchanged" in checks
+    assert checks["read_files_unchanged"].ok is False
+    assert not verification.ok
+
+
 def test_budget_100_percent_blocks_new_model_calls(tmp_path: Path):
     task_id = "agent-budget-1"
     orchestrator, _, transport, _ = build_agent(tmp_path, standard_responses(task_id))

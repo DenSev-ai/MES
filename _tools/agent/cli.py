@@ -160,7 +160,11 @@ def command_validate(args: argparse.Namespace) -> int:
         if validation.ok and validation.contract:
             contract = validation.contract
             print(f"Задание {contract.task_id} корректно: {contract.task_type}, {contract.priority}")
-            print(f"Файлы: {len(contract.files_allowlist)}, команды: {len(contract.commands_allowlist)}")
+            print(
+                f"Файлы: {len(contract.files_allowlist)}, "
+                f"только для чтения: {len(contract.read_files)}, "
+                f"команды: {len(contract.commands_allowlist)}"
+            )
             if contract.requires_manual_confirmation:
                 print("Внимание: внешние действия — нужен запуск с подтверждением")
             for warning in validation.warnings:

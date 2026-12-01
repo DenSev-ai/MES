@@ -204,6 +204,7 @@ class Executor:
         order: Order,
         file_context: dict[str, str],
         *,
+        readonly_context: dict[str, str] | None = None,
         feedback: str = "",
     ) -> str:
         lines = [
@@ -216,11 +217,18 @@ class Executor:
         ]
         for path, text in file_context.items():
             lines.extend([f"--- {path} ---", text, "--- конец файла ---"])
+        if readonly_context:
+            lines.extend(["", "СПРАВОЧНЫЕ ФАЙЛЫ ТОЛЬКО ДЛЯ ЧТЕНИЯ (менять запрещено):"])
+            for path, text in readonly_context.items():
+                lines.extend(
+                    [f"--- {path} (только для чтения) ---", text, "--- конец файла ---"]
+                )
         lines.extend(
             [
                 "",
                 "ЖЁСТКИЕ ПРАВИЛА:",
                 "- менять только файлы из раздела 3; новых файлов вне списка не создавать;",
+                "- файлы из раздела 3a и справочные read-only файлы не изменять;",
                 "- не менять тесты, чтобы скрыть дефект, и не удалять проверки;",
                 "- не трогать правила проекта, решения, секреты и данные;",
                 "- не выполнять merge, tag, push, reset, rebase и удаление данных;",
@@ -249,10 +257,17 @@ class Executor:
         worktree: Path,
         *,
         file_context: dict[str, str],
+        readonly_context: dict[str, str] | None = None,
         feedback: str = "",
     ) -> tuple[ExecutionResult, LlmResponse]:
         """Выполняет круг: запрос к модели, проверка рамок, применение, команды."""
-        prompt = self.build_prompt(contract, order, file_context, feedback=feedback)
+        prompt = self.build_prompt(
+            contract,
+            order,
+            file_context,
+            readonly_context=readonly_context,
+            feedback=feedback,
+        )
         response = self._transport.complete(model=self._model, prompt=prompt, purpose="executor")
         result = self.apply_response(contract, response, worktree)
         return result, response
@@ -283,6 +298,10 @@ class Executor:
             if not isinstance(item, dict) or "path" not in item:
                 raise ExecutorError("bad_response", "Каждое изменение — объект с полем path")
             path = _normalize(str(item["path"]))
+            if path in contract.read_files:
+                # Read-only файл не является разрешённым файлом изменения (D-9).
+                blocked.append(f"read_only: {path}")
+                continue
             if path not in contract.files_allowlist:
                 blocked.append(f"outside_allowlist: {path}")
                 continue

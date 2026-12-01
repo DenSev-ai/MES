@@ -39,6 +39,7 @@ CHECK_PLAN_SCHEMA = "plan_schema"
 CHECK_RESULT_SCHEMA = "result_schema"
 CHECK_JOURNAL_SCHEMA = "journal_schema"
 CHECK_ALLOWLIST = "allowlist"
+CHECK_READ_FILES = "read_files_unchanged"
 CHECK_CHANGED_FILES = "changed_files"
 CHECK_TESTS_UNTOUCHED = "tests_untouched"
 CHECK_OUTSIDE_WORKTREE = "outside_worktree"
@@ -136,6 +137,7 @@ class Verifier:
         changed = changed_files(Path(worktree))
         checks.append(self._changed_files_check(contract, changed))
         checks.append(self._allowlist_check(contract, changed))
+        checks.append(self._read_files_check(contract.read_files, changed))
         checks.append(self._tests_untouched_check(contract, Path(worktree), changed))
         checks.append(self._outside_worktree_check(baseline))
         checks.append(self._diff_check(Path(worktree)))
@@ -232,6 +234,26 @@ class Verifier:
         if outside:
             return Check(CHECK_ALLOWLIST, False, "вне allowlist: " + ", ".join(sorted(outside)))
         return Check(CHECK_ALLOWLIST, True, "все изменения внутри allowlist")
+
+    def _read_files_check(
+        self, read_files: tuple[str, ...], changed: tuple[str, ...]
+    ) -> Check:
+        """Read-only файлы не являются файлами изменения (MES-D236, D-9)."""
+        protected = {str(path) for path in read_files}
+        if not protected:
+            return Check(CHECK_READ_FILES, True, "read-only файлов в задании нет")
+        touched = sorted(path for path in changed if path in protected)
+        if touched:
+            return Check(
+                CHECK_READ_FILES,
+                False,
+                "изменены read-only файлы: " + ", ".join(touched),
+            )
+        return Check(
+            CHECK_READ_FILES,
+            True,
+            f"read-only файлов: {len(protected)}, изменений нет",
+        )
 
     def _tests_untouched_check(
         self, contract: TaskContract, worktree: Path, changed: tuple[str, ...]
@@ -453,6 +475,12 @@ class Verifier:
                     CHECK_ALLOWLIST,
                     all(path in allowed for path in changed),
                     "изменения сверены с allowlist",
+                )
+            )
+            checks.append(
+                self._read_files_check(
+                    tuple(str(item) for item in task_document.get("read_files") or []),
+                    changed,
                 )
             )
             checks.append(self._diff_check(worktree))

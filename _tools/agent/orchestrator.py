@@ -307,6 +307,25 @@ class Orchestrator:
         roots = getattr(self.adapter, "code_roots", ())
         return tuple(str(root) for root in roots) or ("app/", "tests/", "_tools/", "run_mes.py")
 
+    def _readonly_context(
+        self, contract: TaskContract, worktree: Path | None = None
+    ) -> dict[str, str]:
+        """Содержимое read-only файлов (MES-D236): только пути из задания.
+
+        Адаптер читает файлы внутри проекта и не передаёт секреты, данные и
+        базы: контракт отклоняет такие пути ещё до вызова модели. В журнал и
+        артефакты содержимое не записывается.
+        """
+        if not contract.read_files:
+            return {}
+        loader = getattr(self.adapter, "readonly_context_files", None)
+        if not callable(loader):
+            return {}
+        try:
+            return dict(loader(contract, worktree=worktree))
+        except OSError:
+            return {}
+
     def validate(self, task_path: Path | str) -> ValidationResult:
         """Проверка задания без запуска моделей."""
         return load_task(
@@ -455,6 +474,16 @@ class Orchestrator:
             detail="предупреждения: "
             + (", ".join(issue.code for issue in validation.warnings) or "нет"),
         )
+        if contract.read_files:
+            # Только пути: содержимое read-only файлов не журналируется (D-9).
+            self.journal(
+                run_dir,
+                run.task_id,
+                "readonly.context",
+                status="ok",
+                files_count=len(contract.read_files),
+                detail="только чтение: " + ", ".join(contract.read_files),
+            )
         self.journal(
             run_dir,
             run.task_id,
@@ -549,7 +578,13 @@ class Orchestrator:
 
         if run.decision.is_planner:
             try:
-                run.order, _ = planner.plan(run.contract, file_context=file_context)
+                run.order, _ = planner.plan(
+                    run.contract,
+                    file_context=file_context,
+                    readonly_context=self._readonly_context(
+                        run.contract, run.worktree.path
+                    ),
+                )
             except PlanError as exc:
                 return self._stop(run, STOP_PLAN, f"{exc.code}: {exc}")
             except LlmError as exc:
@@ -629,6 +664,7 @@ class Orchestrator:
                         run.order,
                         worktree,
                         file_context=self.adapter.context_files(contract, worktree=worktree),
+                        readonly_context=self._readonly_context(contract, worktree),
                         feedback=feedback,
                     )
                     break
@@ -682,6 +718,7 @@ class Orchestrator:
                     run.order, _ = planner.plan(
                         contract,
                         file_context=file_context,
+                        readonly_context=self._readonly_context(contract, worktree),
                         version=run.order.version + 1,
                         previous=run.order,
                         return_report=execution.return_report,
@@ -957,6 +994,12 @@ class Orchestrator:
             "",
             "Разрешённые файлы:",
             *[f"- {path}" for path in run.contract.files_allowlist],
+            *(
+                ["", "Файлы только для чтения (менять запрещено):"]
+                + [f"- {path}" for path in run.contract.read_files]
+                if run.contract.read_files
+                else []
+            ),
             "",
             "## Изменённые файлы",
             *([f"- {path}" for path in document["changed_files"]] or ["- изменений нет"]),

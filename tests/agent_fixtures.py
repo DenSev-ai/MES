@@ -113,6 +113,25 @@ class FakeAdapter:
             result[path] = text[:limit_chars]
         return result
 
+    def readonly_context_files(
+        self,
+        contract: TaskContract,
+        *,
+        worktree: Path | None = None,
+        limit_chars: int = 2000,
+    ) -> dict[str, str]:
+        """Read-only контекст тестового адаптера: только пути из задания."""
+        base = Path(worktree) if worktree is not None else self.project_root
+        result: dict[str, str] = {}
+        for path in contract.read_files:
+            target = base / path
+            if not target.is_file():
+                result[path] = "[файл отсутствует]"
+                continue
+            text = target.read_text(encoding="utf-8", errors="replace")
+            result[path] = text[:limit_chars]
+        return result
+
     def schema_checks(self, worktree: Path, contract: TaskContract) -> list[tuple[str, bool, str]]:
         return []
 
@@ -154,6 +173,7 @@ SAMPLE_PROJECT = {
     "src/sample.py": "def sample(text: str) -> str:\n    return text\n",
     "tests/test_sample.py": "from src.sample import sample\n\n\ndef test_sample():\n    assert sample('a') == 'a'\n",
     "protected/decisions.md": "решения проекта\n",
+    "docs/guide.md": "справочный текст для исполнителя\n",
 }
 
 
@@ -199,20 +219,28 @@ def exec_answer(task_id: str, *, changes=(), commands=(), status: str = "done", 
     return json.dumps(payload, ensure_ascii=False)
 
 
-def return_answer(task_id: str, *, unexpected: str = "неожиданный случай в файле"):
+def return_answer(
+    task_id: str,
+    *,
+    unexpected: str = "неожиданный случай в файле",
+    reason_code: str = "",
+    blocked_by=None,
+):
     """Ответ исполнителя в виде возврата (раздел 9 задания)."""
-    return json.dumps(
-        {
-            "task_id": task_id,
-            "status": "return",
-            "completed": ["прочитал файл"],
-            "blocked_by": ["нужен доступ к другому модулю"],
-            "unexpected_case": unexpected,
-            "options": ["расширить allowlist", "остановить задачу"],
-            "needed_decision": "расширять ли allowlist",
-        },
-        ensure_ascii=False,
-    )
+    payload = {
+        "task_id": task_id,
+        "status": "return",
+        "completed": ["прочитал файл"],
+        "blocked_by": ["нужен доступ к другому модулю"],
+        "unexpected_case": unexpected,
+        "options": ["расширить allowlist", "остановить задачу"],
+        "needed_decision": "расширять ли allowlist",
+    }
+    if reason_code:
+        payload["reason_code"] = reason_code
+    if blocked_by is not None:
+        payload["blocked_by"] = blocked_by
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def build_agent(

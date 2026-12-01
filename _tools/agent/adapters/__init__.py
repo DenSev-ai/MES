@@ -57,6 +57,15 @@ class ProjectAdapter(Protocol):
     ) -> dict[str, str]:  # pragma: no cover - протокол
         ...
 
+    def readonly_context_files(
+        self,
+        contract: Any,
+        *,
+        worktree: Path | None = None,
+        limit_chars: int = 2000,
+    ) -> dict[str, str]:  # pragma: no cover - протокол (необязательный метод)
+        ...
+
     def schema_checks(
         self, worktree: Path, contract: Any
     ) -> list[tuple[str, bool, str]]:  # pragma: no cover - протокол

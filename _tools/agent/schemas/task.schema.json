@@ -48,6 +48,11 @@
       "minItems": 0,
       "items": {"type": "string", "minLength": 1}
     },
+    "read_files": {
+      "type": "array",
+      "minItems": 0,
+      "items": {"type": "string", "minLength": 1}
+    },
     "commands_allowlist": {
       "type": "array",
       "minItems": 0,

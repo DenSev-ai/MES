@@ -139,6 +139,51 @@ def test_context_files_truncates_and_skips_binary(tmp_path: Path):
     assert context["app/binary.py"].startswith("[бинарный файл")
 
 
+def test_readonly_context_reads_text_and_marks_missing_file(tmp_path: Path):
+    """D-9: read-only контекст читает файл и честно помечает отсутствие."""
+    root = tmp_path / "project"
+    (root / "app").mkdir(parents=True)
+    (root / "app" / "config.py").write_text("MODEL = 'x'\n", encoding="utf-8")
+    contract = make_contract(
+        adapter=adapter(root), read_files=["app/config.py", "app/missing.py"]
+    )
+
+    context = adapter(root).readonly_context_files(contract)
+
+    assert context["app/config.py"].strip() == "MODEL = 'x'"
+    assert "MODEL = 'x'" in context["app/config.py"]
+    assert "отсутствует" in context["app/missing.py"]
+
+
+def test_readonly_context_respects_limit(tmp_path: Path):
+    root = tmp_path / "project"
+    (root / "app").mkdir(parents=True)
+    (root / "app" / "big.py").write_text("1234567890", encoding="utf-8")
+    contract = make_contract(adapter=adapter(root), read_files=["app/big.py"])
+
+    context = adapter(root).readonly_context_files(contract, limit_chars=5)
+
+    assert context["app/big.py"].startswith("12345")
+    assert "обрезан" in context["app/big.py"]
+
+
+def test_readonly_context_skips_denied_paths(tmp_path: Path):
+    """Read-only чтение не отдаёт секреты даже при прямом вызове адаптера."""
+    root = tmp_path / "project"
+    (root / "secrets").mkdir(parents=True)
+    (root / "secrets" / "key.txt").write_text("секрет\n", encoding="utf-8")
+    (root / "app").mkdir(parents=True)
+    (root / "app" / "config.py").write_text("MODEL = 'x'\n", encoding="utf-8")
+    contract = make_contract(
+        adapter=adapter(root),
+        read_files=["app/config.py"],
+    )
+
+    context = adapter(root).readonly_context_files(contract)
+
+    assert "secrets/key.txt" not in context
+
+
 def test_schema_checks_accept_sequential_migrations(tmp_path: Path):
     migrations = tmp_path / "app" / "infra" / "migrations"
     migrations.mkdir(parents=True)

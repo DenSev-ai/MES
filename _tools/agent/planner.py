@@ -59,6 +59,7 @@ class Order:
     model: str
     created_at: str
     sections: dict[str, Any] = field(default_factory=dict)
+    read_files: tuple[str, ...] = ()
     revision_reason: str = ""
 
     @property
@@ -75,6 +76,7 @@ class Order:
             "version": self.version,
             "model": self.model,
             "created_at": self.created_at,
+            "read_files": list(self.read_files),
             "sections": self.sections,
         }
         if self.revision_reason:
@@ -89,6 +91,9 @@ class Order:
         lines.append(f"2. Исходное состояние: {sections.get('baseline', '')}")
         lines.append("3. Разрешённые файлы:")
         lines.extend(f"   - {item}" for item in sections.get("allowed_files") or ["(нет)"])
+        if self.read_files:
+            lines.append("3a. Файлы только для чтения (менять запрещено):")
+            lines.extend(f"   - {item}" for item in self.read_files)
         lines.append("4. Запрещённые действия:")
         lines.extend(f"   - {item}" for item in sections.get("forbidden") or DEFAULT_FORBIDDEN)
         lines.append("5. Пошаговый план:")
@@ -137,6 +142,7 @@ def direct_order(contract: TaskContract, model: str, *, clock: Clock | None = No
         model=model,
         created_at=moment.isoformat(),
         sections=sections,
+        read_files=tuple(contract.read_files),
     )
 
 
@@ -172,6 +178,7 @@ class Planner:
         contract: TaskContract,
         file_context: dict[str, str],
         *,
+        readonly_context: dict[str, str] | None = None,
         version: int = 1,
         previous: Order | None = None,
         return_report: dict[str, Any] | None = None,
@@ -190,6 +197,9 @@ class Planner:
             "РАЗРЕШЁННЫЕ ФАЙЛЫ (расширять нельзя):",
             *[f"- {path}" for path in contract.files_allowlist],
             "",
+            "ФАЙЛЫ ТОЛЬКО ДЛЯ ЧТЕНИЯ (контекст, менять нельзя):",
+            *([f"- {path}" for path in contract.read_files] or ["- (нет)"]),
+            "",
             "РАЗРЕШЁННЫЕ КОМАНДЫ:",
             *[f"- {command}" for command in contract.commands_allowlist],
             "",
@@ -203,6 +213,10 @@ class Planner:
         ]
         for path, text in file_context.items():
             lines.extend([f"--- {path} ---", text, "--- конец файла ---"])
+        for path, text in (readonly_context or {}).items():
+            lines.extend(
+                [f"--- {path} (только для чтения) ---", text, "--- конец файла ---"]
+            )
         if contract.body:
             lines.extend(["", "ТЕЛО ЗАДАНИЯ:", contract.body])
         if previous is not None:
@@ -236,6 +250,7 @@ class Planner:
         contract: TaskContract,
         *,
         file_context: dict[str, str],
+        readonly_context: dict[str, str] | None = None,
         version: int = 1,
         previous: Order | None = None,
         return_report: dict[str, Any] | None = None,
@@ -243,6 +258,7 @@ class Planner:
         prompt = self.build_prompt(
             contract,
             file_context,
+            readonly_context=readonly_context,
             version=version,
             previous=previous,
             return_report=return_report,
@@ -282,6 +298,7 @@ class Planner:
             model=str(model or payload.get("model") or ""),
             created_at=str(payload.get("created_at") or self._clock.now().isoformat()),
             sections={name: sections[name] for name in ORDER_SECTIONS},
+            read_files=tuple(contract.read_files),
         )
         issues = validate_instance(order.as_dict(), load_schema("plan"))
         if issues:

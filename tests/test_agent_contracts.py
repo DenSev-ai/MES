@@ -256,6 +256,58 @@ def test_contract_to_dict_matches_task_schema():
     assert validate_document(result.contract.to_dict(), "task") == []
 
 
+# --- read-only контекст (MES-D236, дефект D-9) ----------------------------
+
+
+def test_read_files_are_accepted_and_kept_out_of_allowlist():
+    result = validate_task(task_data(read_files=["_tools/agent/config.py"]))
+    assert result.ok, result.errors
+    assert result.contract is not None
+    assert result.contract.read_files == ("_tools/agent/config.py",)
+    assert "_tools/agent/config.py" not in result.contract.files_allowlist
+    assert validate_document(result.contract.to_dict(), "task") == []
+
+
+def test_read_files_single_string_is_normalized():
+    result = validate_task(task_data(read_files="_tools/agent/config.py"))
+    assert result.ok, result.errors
+    assert result.contract is not None
+    assert result.contract.read_files == ("_tools/agent/config.py",)
+
+
+@pytest.mark.parametrize(
+    "path, code",
+    [
+        ("C:/Windows/system.ini", "absolute_path"),
+        ("../../etc/passwd", "path_traversal"),
+        ("data/mes.sqlite3", "denied_path"),
+        (".env", "denied_path"),
+        ("secrets.bin", "denied_path"),
+        ("backups/mes.zip", "denied_path"),
+        ("app/data.db", "denied_secret_path"),
+        ("config/secrets/api.txt", "denied_secret_path"),
+        ("backup/app.sqlite", "denied_secret_path"),
+    ],
+)
+def test_read_files_forbidden_paths_are_blocked(path: str, code: str):
+    """Запрещённый read-only путь отклоняется до вызова модели."""
+    result = validate_task(task_data(read_files=[path]))
+    assert not result.ok
+    assert code in {issue.code for issue in result.errors}
+    assert {issue.field_name for issue in result.errors} == {"read_files"}
+
+
+def test_read_file_cannot_be_in_allowlist():
+    result = validate_task(
+        task_data(
+            files_allowlist=["app/services/groups.py", "_tools/agent/config.py"],
+            read_files=["_tools/agent/config.py"],
+        )
+    )
+    assert not result.ok
+    assert "read_file_in_allowlist" in {issue.code for issue in result.errors}
+
+
 def test_issue_str_is_readable():
     assert "bad_task_type" in str(Issue("bad_task_type", "не тот тип", "task_type"))
 
