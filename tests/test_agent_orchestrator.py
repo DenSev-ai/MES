@@ -207,6 +207,40 @@ def test_two_returns_stop_with_plan_revision(tmp_path: Path):
     assert transport.purposes() == ("planner", "executor", "planner", "executor")
 
 
+def test_return_strings_are_saved_without_splitting(tmp_path: Path):
+    """D-8: строки возврата сохраняются в returns/*.json одним элементом."""
+    task_id = "agent-return-strings-1"
+    string_return = json.dumps(
+        {
+            "task_id": task_id,
+            "status": "return",
+            "reason_code": "missing_context",
+            "completed": "прочитал наряд",
+            "blocked_by": "нужен _tools/agent/config.py",
+            "unexpected_case": "в контексте нет модуля",
+            "options": "добавить read_files",
+            "needed_decision": "какие файлы добавить в read_files",
+        },
+        ensure_ascii=False,
+    )
+    responses = {
+        "planner": [plan_answer(task_id, files=TASK_FILES)],
+        "executor": [string_return, return_answer(task_id)],
+    }
+    orchestrator, _, _, _ = build_agent(tmp_path, responses)
+    task_path = planner_task(tmp_path, task_id)
+
+    result = orchestrator.run(task_path)
+
+    payload = json.loads(
+        (result.run_dir / "returns" / "return_1.json").read_text(encoding="utf-8")
+    )
+    assert payload["completed"] == ["прочитал наряд"]
+    assert payload["blocked_by"] == ["нужен _tools/agent/config.py"]
+    assert payload["options"] == ["добавить read_files"]
+    assert payload["reason_code"] == "missing_context"
+
+
 def test_budget_100_percent_blocks_new_model_calls(tmp_path: Path):
     task_id = "agent-budget-1"
     orchestrator, _, transport, _ = build_agent(tmp_path, standard_responses(task_id))

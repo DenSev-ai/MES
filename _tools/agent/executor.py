@@ -30,6 +30,7 @@ MAX_OUTPUT_CHARS = 2000
 RETURN_KEYS = (
     "task_id",
     "status",
+    "reason_code",
     "completed",
     "blocked_by",
     "unexpected_case",
@@ -114,23 +115,56 @@ def _normalize(path: str) -> str:
     return normalized
 
 
+def as_text_list(value: Any) -> list[str]:
+    """Нормализует поле возврата: строка — один элемент, список — без разбиения.
+
+    Дефект D-8: `list("строка")` разбивал строку на символы. Здесь строка
+    превращается в `["строка"]`, список строк сохраняется как есть, пустое
+    значение даёт пустой список, иные скаляры — одно безопасное строковое
+    значение. Содержимое не обрезается и не переписывается.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        return [text] if text else []
+    if isinstance(value, (list, tuple)):
+        items: list[str] = []
+        for item in value:
+            if item is None:
+                continue
+            text = str(item).strip()
+            if text:
+                items.append(text)
+        return items
+    text = str(value).strip()
+    return [text] if text else []
+
+
 def make_return_report(
     task_id: str,
     *,
-    completed: list[str] | None = None,
-    blocked_by: list[str] | None = None,
+    reason_code: str = "",
+    completed: Any = None,
+    blocked_by: Any = None,
     unexpected_case: str = "",
-    options: list[str] | None = None,
+    options: Any = None,
     needed_decision: str = "",
 ) -> dict[str, Any]:
-    """Возврат исполнителя: поля фиксированы (раздел 9 задания)."""
+    """Возврат исполнителя: поля фиксированы (раздел 9 задания).
+
+    Строки не разбиваются на символы (MES-D235, дефект D-8): нормализация
+    выполняется через `as_text_list` независимо от того, пришла строка или
+    список.
+    """
     return {
         "task_id": task_id,
         "status": "return",
-        "completed": list(completed or []),
-        "blocked_by": list(blocked_by or []),
+        "reason_code": str(reason_code or "").strip(),
+        "completed": as_text_list(completed),
+        "blocked_by": as_text_list(blocked_by),
         "unexpected_case": unexpected_case,
-        "options": list(options or []),
+        "options": as_text_list(options),
         "needed_decision": needed_decision,
     }
 
@@ -200,6 +234,8 @@ class Executor:
                 ' "report": {"done": [...], "tests": [...], "notes": "..."}}',
                 "Для возврата: "
                 + json.dumps({key: "..." for key in RETURN_KEYS}, ensure_ascii=False),
+                "В возврате поля completed, blocked_by и options можно передавать",
+                "строкой или списком строк — оба варианта допустимы.",
             ]
         )
         if feedback:
@@ -330,12 +366,14 @@ class Executor:
         )
 
     def _return_result(self, payload: dict[str, Any], response: LlmResponse) -> ExecutionResult:
+        """Возврат исполнителя: строки и списки нормализуются одинаково (D-8)."""
         report = make_return_report(
             str(payload.get("task_id") or ""),
-            completed=[str(item) for item in payload.get("completed") or []],
-            blocked_by=[str(item) for item in payload.get("blocked_by") or []],
+            reason_code=str(payload.get("reason_code") or ""),
+            completed=payload.get("completed"),
+            blocked_by=payload.get("blocked_by"),
             unexpected_case=str(payload.get("unexpected_case") or ""),
-            options=[str(item) for item in payload.get("options") or []],
+            options=payload.get("options"),
             needed_decision=str(payload.get("needed_decision") or ""),
         )
         return ExecutionResult(
