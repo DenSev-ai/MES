@@ -17,6 +17,7 @@ desktop.ini
 .env
 .env.*
 secrets/
+secrets.bin
 *.key
 *.pem
 *.pfx

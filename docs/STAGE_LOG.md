@@ -23,6 +23,7 @@
 - Состояние на дату согласия: ветка `stage-ai-routing`, HEAD `3ae6213`, `main` = `c50b74c`, рабочее дерево чистое, `python -m pytest -q` — 355 passed (214 существующих + 141 новый), реальных вызовов моделей 0, расход 0,00 $.
 - Доказательства подготовки: `MES_TWO_MODEL_AUDIT_DRYRUN_REPORT_2026-12-01.md` (аудит, пять dry-run, Assisted-проверка, бюджет 100 %, очистка 15 дней), `MES_TWO_MODEL_PILOT_PREP_2026-12-01.md` (рамки пилота), `MES_TWO_MODEL_QUESTIONS_2026-12-01.md` (открытые вопросы), протоколы в `%TEMP%\aud_*.txt`, `%TEMP%\assisted_probe_report.txt`, `%TEMP%\budget_probe_report.txt`.
 - Ограничения: ключ OpenRouter на момент записи в `.env` не добавлен, реальный вызов не выполнялся; демонстрация пилота и приёмка — после прогона; merge, tag и push не выполнялись, `main` не изменялся.
+- Согласованные исправления (2026-12-01): MES-D229 — `secrets.bin` добавлен в `.gitignore`, добавлен `tests/test_agent_repo_hygiene.py` (10 проверок; набор был 355, стал 365).
 
 
 
