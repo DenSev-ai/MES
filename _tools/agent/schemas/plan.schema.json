@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "plan.schema.json",
+  "title": "Наряд сильной модели исполнителю",
+  "description": "Версионированный наряд: восемь обязательных разделов (раздел 7 задания). Все разрешённые файлы должны входить в allowlist задания.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "version", "model", "created_at", "sections"],
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+    },
+    "version": {"type": "integer", "minimum": 1, "maximum": 3},
+    "model": {"type": "string", "minLength": 3},
+    "created_at": {"type": "string", "minLength": 10},
+    "revision_reason": {"type": "string"},
+    "read_files": {
+      "type": "array",
+      "minItems": 0,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "sections": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "objective",
+        "baseline",
+        "allowed_files",
+        "forbidden",
+        "steps",
+        "tests",
+        "acceptance",
+        "report_format"
+      ],
+      "properties": {
+        "objective": {"type": "string", "minLength": 3},
+        "baseline": {"type": "string", "minLength": 1},
+        "allowed_files": {
+          "type": "array",
+          "minItems": 0,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "forbidden": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "tests": {
+          "type": "array",
+          "minItems": 0,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "acceptance": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "report_format": {"type": "string", "minLength": 3}
+      }
+    }
+  }
+}

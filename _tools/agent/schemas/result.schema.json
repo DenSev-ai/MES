@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "result.schema.json",
+  "title": "Итог прогона оркестратора",
+  "description": "Фактический итог: состояние, маршрут, модели, изменения, проверки, расход. Тексты запросов и ответов моделей не сохраняются.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "task_id",
+    "state",
+    "stop_reason",
+    "route",
+    "models",
+    "changed_files",
+    "commands",
+    "checks",
+    "returns",
+    "rounds",
+    "cost_usd",
+    "duration_seconds",
+    "assisted",
+    "budget",
+    "created_at"
+  ],
+  "properties": {
+    "task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"},
+    "state": {"type": "string", "enum": ["inbox", "processing", "completed", "failed"]},
+    "stop_reason": {"type": "string"},
+    "route": {"type": "string", "enum": ["executor", "planner"]},
+    "models": {
+      "type": "array",
+      "minItems": 0,
+      "items": {"type": "string"}
+    },
+    "changed_files": {
+      "type": "array",
+      "minItems": 0,
+      "items": {"type": "string"}
+    },
+    "commands": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["command", "returncode", "allowed"],
+        "properties": {
+          "command": {"type": "string", "minLength": 1},
+          "returncode": {"type": "integer"},
+          "allowed": {"type": "boolean"}
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "ok", "detail"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "ok": {"type": "boolean"},
+          "detail": {"type": "string"}
+        }
+      }
+    },
+    "returns": {"type": "integer", "minimum": 0},
+    "rounds": {"type": "integer", "minimum": 0},
+    "cost_usd": {"type": "number", "minimum": 0.0},
+    "duration_seconds": {"type": "number", "minimum": 0.0},
+    "assisted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {"type": "string"},
+        "branch": {"type": "string"},
+        "diff": {"type": "string"},
+        "worktree": {"type": "string"}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["week", "spent_usd", "limit_usd", "remaining_usd"],
+      "properties": {
+        "week": {"type": "string"},
+        "spent_usd": {"type": "number", "minimum": 0.0},
+        "limit_usd": {"type": "number", "minimum": 0.0},
+        "remaining_usd": {"type": "number", "minimum": 0.0}
+      }
+    },
+    "created_at": {"type": "string", "minLength": 10}
+  }
+}
