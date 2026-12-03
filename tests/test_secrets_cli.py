@@ -61,6 +61,60 @@ def test_mismatched_input_is_not_saved(store, monkeypatch, capsys):
     assert store.get("telegram_bot_token") is None
 
 
+def test_ctrl_v_character_is_rejected(store, monkeypatch, capsys):
+    """Ctrl+V в скрытом вводе даёт символ 0x16: секрет не сохраняется."""
+    _feed(monkeypatch, ["\x16" + TEST_SECRET, "\x16" + TEST_SECRET])
+    code = secrets_cli.main(["set", "telegram_bot_token"])
+    error = capsys.readouterr().err
+    assert code == 2
+    assert "служебный символ" in error
+    assert "Ctrl+V" in error
+    assert TEST_SECRET not in error
+    assert store.get("telegram_bot_token") is None
+
+
+def test_value_with_spaces_is_trimmed(store, monkeypatch):
+    _feed(monkeypatch, [f"  {TEST_SECRET}  ", f"  {TEST_SECRET}  "])
+    assert secrets_cli.main(["set", "telegram_chat_id"]) == 0
+    assert store.get("telegram_chat_id") == TEST_SECRET
+
+
+def test_status_marks_corrupted_value_without_printing_it(store, capsys):
+    store.set("telegram_bot_token", "\x16")
+    code = secrets_cli.command_status()
+    output = capsys.readouterr().out
+    assert code == 0
+    assert "telegram_bot_token — задан, но значение некорректно" in output
+    assert "\x16" not in output
+    assert "smtp_password — не задан" in output
+
+
+def test_clipboard_value_is_saved_without_printing(store, monkeypatch, capsys):
+    monkeypatch.setattr(secrets_cli, "_clipboard_text", lambda: TEST_SECRET + "\r\n")
+    code = secrets_cli.main(["set", "smtp_password", "--clipboard"])
+    output = capsys.readouterr().out
+    assert code == 0
+    assert store.get("smtp_password") == TEST_SECRET
+    assert TEST_SECRET not in output
+    assert "из буфера обмена" in output
+
+
+def test_empty_clipboard_is_rejected(store, monkeypatch, capsys):
+    monkeypatch.setattr(secrets_cli, "_clipboard_text", lambda: "")
+    code = secrets_cli.main(["set", "telegram_bot_token", "--clipboard"])
+    error = capsys.readouterr().err
+    assert code == 2
+    assert "Буфер обмена пуст" in error
+    assert store.get("telegram_bot_token") is None
+
+
+def test_clipboard_with_control_characters_is_rejected(store, monkeypatch, capsys):
+    monkeypatch.setattr(secrets_cli, "_clipboard_text", lambda: "\x16abc")
+    code = secrets_cli.main(["set", "smtp_password", "--clipboard"])
+    assert code == 2
+    assert store.get("smtp_password") is None
+
+
 def test_empty_input_is_not_saved(store, monkeypatch):
     _feed(monkeypatch, ["   "])
     code = secrets_cli.main(["set", "telegram_chat_id"])
