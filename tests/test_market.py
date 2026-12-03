@@ -153,6 +153,9 @@ def test_weekly_report_has_sections():
     assert "догоняющий запуск" in text
     assert "отчёт частичный" in text
     assert "требуется проверка оператором" in text
+    # Недельный отчёт сохраняет прежнюю подпись лимитов и значения (MES-D240).
+    assert "- Лимиты недели: источники 100%, запросы 50%, минуты 20%." in text
+    assert "Недельные лимиты мониторинга в периоде обзора" not in text
 
 
 def test_monthly_report_groups_and_gaps():
@@ -172,6 +175,10 @@ def test_monthly_report_groups_and_gaps():
     assert "site.ru: Новые группы" in text
     assert "пропущен октябрь" in text
     assert "Выводы не сформированы" in text
+    # Месячный обзор использует свою подпись лимитов, прежняя подпись не выводится (MES-D240).
+    assert ("- Недельные лимиты мониторинга в периоде обзора: "
+            "источники 10%, запросы 5%, минуты 2%.") in text
+    assert "Лимиты недели" not in text
 
 
 def test_analysis_task_contains_only_observations():

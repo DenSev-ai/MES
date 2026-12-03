@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from app.domain.market import LIMIT_SOURCES
-from app.services.ai import AiBlockedPii
+from app.services.ai import AiBlockedPii, AiNotConfigured
 from app.services.business import create_business, create_owner
 from app.services.market import (
     add_source,
@@ -112,22 +112,90 @@ def test_weekly_report_complete_and_partial(conn, clock):
     assert "timeout" in (partial["notes"] or "")
 
 
-def test_weekly_report_ai_blocked_note(conn, clock, monkeypatch):
+def test_weekly_report_ai_blocked_note(conn, clock, journal, monkeypatch):
     business_id = _business(conn, clock)
     source_id = _source(conn, clock, business_id)
+    # Синтетический маркер ПД и текст страницы не должны попасть в журнал (MES-D223).
+    marked_page = (
+        "<html><body><h1>Группы подготовки</h1>"
+        "<p>Синтетический маркер ПД: +7 900 123-45-67.</p>"
+        "<p>Открыт набор в новую группу для детей семи лет по будним дням.</p>"
+        "</body></html>"
+    )
     save_snapshot(conn, business_id, source_id, "https://example.com/news",
-                  PAGE_CHANGED, clock.now_iso())
+                  marked_page, clock.now_iso())
+
+    calls = {"count": 0}
 
     def blocked(*args, **kwargs):
+        calls["count"] += 1
         raise AiBlockedPii("персональные данные")
 
     monkeypatch.setattr("app.services.market.generate_material_text", blocked)
     report_id = build_weekly_report(
         conn, business_id, period_start="2026-11-16", period_end="2026-11-22",
-        now_iso=clock.now_iso(), settings=object(),
+        now_iso=clock.now_iso(), settings=object(), journal=journal,
     )
     report = get_report(conn, business_id, report_id)
     assert "проверкой персональных данных" in report["body"]
+    assert "нужна проверка оператором" in report["body"]
+    assert "значимость: не оценена" in report["body"]
+    # Внешний адаптер не вызывался: сервис ИИ остановлен до передачи данных.
+    assert calls["count"] == 1
+    # Наблюдение сохранено, значимость не выдумана.
+    observations = conn.execute(
+        "SELECT significance FROM market_observation WHERE business_id = ?",
+        (business_id,),
+    ).fetchall()
+    assert len(observations) == 1
+    assert observations[0][0] is None
+
+    log_path = journal.logs_dir / "mes.log"
+    log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+    assert "market.report_ready" in log_text
+    assert "Синтетический маркер ПД" not in log_text
+    assert "900 123-45-67" not in log_text
+    assert "Группы подготовки" not in log_text
+    assert "Открыт набор в новую группу" not in log_text
+
+
+def test_weekly_report_without_ai_key_keeps_observation(conn, clock, journal, monkeypatch):
+    business_id = _business(conn, clock)
+    source_id = _source(conn, clock, business_id)
+    save_snapshot(conn, business_id, source_id, "https://example.com/news",
+                  PAGE_ONE, clock.now_iso())
+    save_snapshot(conn, business_id, source_id, "https://example.com/news",
+                  PAGE_CHANGED, clock.now_iso())
+
+    calls = {"count": 0}
+
+    def not_configured(*args, **kwargs):
+        calls["count"] += 1
+        raise AiNotConfigured("ключ OpenRouter не найден")
+
+    monkeypatch.setattr("app.services.market.generate_material_text", not_configured)
+    report_id = build_weekly_report(
+        conn, business_id, period_start="2026-11-16", period_end="2026-11-22",
+        now_iso=clock.now_iso(), settings=object(), journal=journal,
+    )
+    report = get_report(conn, business_id, report_id)
+    assert "значимость: не оценена" in report["body"]
+    assert "ИИ не настроен" in report["body"]
+    assert "проверка оператором" in report["body"]
+    # Сетевой адаптер не вызывался: отказ сервиса ИИ произошёл до передачи данных.
+    assert calls["count"] == 1
+    observations = conn.execute(
+        "SELECT significance FROM market_observation WHERE business_id = ?",
+        (business_id,),
+    ).fetchall()
+    assert len(observations) == 2
+    assert all(row[0] is None for row in observations)
+
+    log_path = journal.logs_dir / "mes.log"
+    log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+    assert "market.report_ready" in log_text
+    assert "Группы подготовки" not in log_text
+    assert "Открыт набор" not in log_text
 
 
 def test_weekly_report_is_separate_for_each_business(conn, clock):

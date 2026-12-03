@@ -306,11 +306,12 @@ def change_summary(diff: dict[str, object]) -> str:
     return "Изменение текста (" + ", ".join(parts) + ")"
 
 
-def _limits_line(limits: dict[str, object]) -> str:
+def _limits_line(limits: dict[str, object], label: str = "Лимиты недели") -> str:
     percent = limits.get("percent") or {}
     return (
-        "Лимиты недели: источники {sources}%, запросы {queries}%, минуты {minutes}%."
+        "{label}: источники {sources}%, запросы {queries}%, минуты {minutes}%."
         .format(
+            label=label,
             sources=percent.get("sources", 0),
             queries=percent.get("queries", 0),
             minutes=percent.get("minutes", 0),
@@ -417,7 +418,9 @@ def monthly_report_text(
         lines.append("- нет")
     lines.append("")
     lines.append("Ограничения:")
-    lines.append("- " + _limits_line(limits))
+    lines.append("- " + _limits_line(
+        limits, "Недельные лимиты мониторинга в периоде обзора"
+    ))
     if limits.get("stop"):
         lines.append("- Достигнут предел лимита: обзор частичный.")
     lines.append("")
