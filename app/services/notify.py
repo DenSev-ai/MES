@@ -48,6 +48,11 @@ STATUS_FAILED = "failed"
 STATUS_FALLBACK = "fallback"
 STATUS_UNCERTAIN = "uncertain"
 
+# Ручная отправка сформированного технического отчёта (MES-D242): запись
+# проходит через ту же очередь и тот же адаптер SMTP, отдельного пути нет.
+TYPE_REPORT_EMAIL = "tech_report.email"
+REPORT_EVENT_PREFIX = "report.email"
+
 URGENT = "urgent"
 NORMAL = "normal"
 
@@ -328,6 +333,59 @@ def pending_count(conn: sqlite3.Connection) -> int:
     return int(row["total"]) if row else 0
 
 
+# Состояние очереди → состояние доставки отчёта в tech_report (MES-D242).
+REPORT_EMAIL_STATE: dict[str, str] = {
+    STATUS_QUEUED: "queued",
+    STATUS_SENDING: "queued",
+    STATUS_SENT: "sent",
+    STATUS_FAILED: "failed",
+    STATUS_FALLBACK: "failed",
+    STATUS_UNCERTAIN: "uncertain",
+}
+
+
+def _sync_report_state(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    status: str,
+    *,
+    now_iso: str,
+    error_code: str | None = None,
+    error_text: str | None = None,
+) -> None:
+    """Переносит результат ручной отправки отчёта в `tech_report` (MES-D242).
+
+    Обновляется только отчёт, указанный в нагрузке записи очереди; остальные
+    уведомления не затрагиваются. Текст ошибки безопасен: код и короткое
+    сообщение канала без секретов и персональных данных.
+    """
+    if str(row["type"]) != TYPE_REPORT_EMAIL:
+        return
+    try:
+        payload = json.loads(row["payload"])
+        report_id = int(str(payload.get("report_id") or ""))
+    except (TypeError, ValueError):
+        return
+    mapped = REPORT_EMAIL_STATE.get(str(status))
+    if mapped is None:
+        return
+    error = None
+    if mapped != "sent" and error_code:
+        error = f"{error_code}: {error_text or ''}".strip()[:300]
+    with transaction(conn):
+        if mapped == "queued":
+            conn.execute(
+                "UPDATE tech_report SET email_status = ?, email_error = NULL WHERE id = ?",
+                (mapped, report_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE tech_report SET email_status = ?, email_at = ?, email_error = ?"
+                " WHERE id = ?",
+                (mapped, now_iso, error, report_id),
+            )
+
+
 def _retry_moment(now_iso: str) -> str:
     moment = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
     if moment.tzinfo is None:
@@ -443,6 +501,11 @@ def process_queue(
         adapter = adapters.get(channel)
         if adapter is None:
             status = _mark_no_channel(conn, row, now_iso, "канал не настроен или отключён")
+            _sync_report_state(
+                conn, row, status, now_iso=now_iso,
+                error_code="CHANNEL_NOT_CONFIGURED",
+                error_text="канал не настроен или отключён",
+            )
             stats["skipped"] += 1
             journal.tech(
                 "warning",
@@ -459,14 +522,24 @@ def process_queue(
         except Exception:  # noqa: BLE001 — сбой адаптера не должен ломать очередь
             outcome = None
         if outcome is None:
-            _apply_outcome(conn, row, "uncertain", "ADAPTER_ERROR",
-                           "Внутренняя ошибка адаптера канала", now_iso)
+            status = _apply_outcome(conn, row, "uncertain", "ADAPTER_ERROR",
+                                    "Внутренняя ошибка адаптера канала", now_iso)
+            _sync_report_state(
+                conn, row, status, now_iso=now_iso,
+                error_code="ADAPTER_ERROR",
+                error_text="Внутренняя ошибка адаптера канала",
+            )
             stats["uncertain"] += 1
             journal.tech("error", MODULE, "notify.adapter_error",
                          "Сбой адаптера канала",
                          {"notification_id": int(row["id"]), "channel": channel})
             continue
         status = _apply_outcome(conn, row, outcome.outcome, outcome.code, outcome.message, now_iso)
+        _sync_report_state(
+            conn, row, status, now_iso=now_iso,
+            error_code=outcome.code or None,
+            error_text=outcome.message or None,
+        )
         bucket = {
             STATUS_SENT: "sent",
             STATUS_QUEUED: "retry",

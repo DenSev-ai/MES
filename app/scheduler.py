@@ -153,6 +153,9 @@ def _run_retention(settings: Settings, clock: Clock) -> None:
 
         def action() -> None:
             purge_expired(conn, journal, clock, settings.files_dir)
+            # Сроки хранения не пересекаются: бизнес-данные — по MES-D086,
+            # история запусков — 15 календарных дней (MES-D242).
+            job_runs.purge_expired(conn, clock, journal)
             alerts.check_storage_limit(conn, settings, journal, clock)
 
         if execute_job(conn, journal, clock, "job.retention.daily", action):
@@ -281,6 +284,7 @@ def catch_up(
                 create_backup(conn, settings, journal, clock, kind="daily")
             elif spec.job_id == "job.retention.daily":
                 purge_expired(conn, journal, clock, settings.files_dir)
+                job_runs.purge_expired(conn, clock, journal)
                 alerts.check_storage_limit(conn, settings, journal, clock)
 
         if not execute_job(conn, journal, clock, spec.job_id, daily_action,

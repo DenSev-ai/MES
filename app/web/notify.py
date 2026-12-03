@@ -31,7 +31,26 @@ REPORT_MESSAGES = {
     "report_ready": "Технический отчёт сформирован.",
     "report_exists": "Отчёт за этот период уже существует — дубль не создан.",
     "report_not_found": "Технический отчёт не найден.",
-    "report_email_disabled": "Отчёт сформирован, отправка недоступна: канал не настроен или отключён.",
+    "report_email_disabled": "Отправка недоступна: канал электронной почты не настроен или отключён.",
+    "report_email_expired": "Отправка недоступна: срок хранения отчёта истёк (15 календарных дней).",
+    "report_email_needs_confirm": "Отправка отчёта требует подтверждения: отметьте подтверждение и повторите.",
+    "report_email_queued": "Отчёт поставлен в очередь на отправку.",
+    "report_email_sent": "Отчёт отправлен по электронной почте.",
+    "report_email_failed": "Отправка не выполнена: ошибка канала. Подробности — в очереди уведомлений.",
+    "report_email_uncertain": (
+        "Результат отправки неизвестен; автоматический повтор не выполняется."
+        " Проверьте почту и при необходимости повторите вручную."
+    ),
+    "report_email_duplicate": "Повторный запрос не создал новую отправку: это подтверждение уже принято.",
+}
+
+# Состояние записи очереди → сообщение для оператора (MES-D242).
+SEND_RESULT_MESSAGES = {
+    notify.STATUS_SENT: "report_email_sent",
+    notify.STATUS_QUEUED: "report_email_queued",
+    notify.STATUS_FAILED: "report_email_failed",
+    notify.STATUS_FALLBACK: "report_email_failed",
+    notify.STATUS_UNCERTAIN: "report_email_uncertain",
 }
 
 NOTIFY_MESSAGES = {
@@ -177,6 +196,11 @@ def reports_page(
     for row in tech_report.list_reports(conn):
         item = {key: row[key] for key in row.keys()}
         item["email_title"] = tech_report.email_status_label(str(row["email_status"]))
+        # Состояние последней ручной отправки: ожидает, отправлено, ошибка,
+        # повтор назначен, неопределённый результат (MES-D242).
+        state = tech_report.manual_send_state(conn, int(row["id"]))
+        item["manual_state"] = "" if state is None else notify.state_label(state)
+        item["manual_at"] = "" if state is None else str(state["updated_at"] or state["created_at"])
         reports.append(item)
     return templates.TemplateResponse(
         request,
@@ -214,11 +238,14 @@ def report_page(
     report_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_conn),
+    settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
     try:
         report = tech_report.get_report(conn, report_id)
     except LookupError:
         return RedirectResponse("/reports?message=report_not_found", status_code=303)
+    allowed, reason = tech_report.send_available(conn, settings, report, clock.now_iso())
+    state = tech_report.manual_send_state(conn, report_id)
     return templates.TemplateResponse(
         request,
         "tech_report.html",
@@ -227,9 +254,75 @@ def report_page(
             "message": request.query_params.get("message", ""),
             "messages": REPORT_MESSAGES,
             "email_title": tech_report.email_status_label(str(report["email_status"])),
+            "send_allowed": allowed,
+            "send_reason": "" if allowed else REPORT_MESSAGES.get(reason, reason),
+            # Новое подтверждение — новый ключ: повторная осознанная отправка
+            # требует отдельной формы, двойной клик дубля не создаёт (MES-D242).
+            "send_request_id": tech_report.new_send_request_id(),
+            "send_recipient": notify.smtp_config(conn).recipient,
+            "manual_state": None if state is None else {
+                "state": notify.state_label(state),
+                "at": str(state["updated_at"] or state["created_at"]),
+                "next_attempt_at": str(state["next_attempt_at"] or ""),
+                "error_code": str(state["error_code"] or ""),
+            },
         },
         headers={"Cache-Control": "no-store"},
     )
+
+
+@router.post("/reports/{report_id}/send")
+async def send_report(
+    report_id: int,
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_conn),
+    settings: Settings = Depends(get_settings),
+) -> RedirectResponse:
+    """Ручная отправка сформированного отчёта через очередь (MES-D242).
+
+    Письмо не отправляется из обработчика напрямую: создаётся запись очереди,
+    а доставку выполняет существующий адаптер SMTP с правилами повторов.
+    Автоматической отправки старых отчётов при включении канала нет.
+    """
+    form = await parse_form(request)
+    if (form.get("confirm") or "").strip() not in {"1", "on", "yes"}:
+        return RedirectResponse(
+            f"/reports/{report_id}?message=report_email_needs_confirm", status_code=303
+        )
+    request_id = (form.get("send_request_id") or "").strip().lower()
+    if not tech_report.send_request_valid(request_id):
+        return RedirectResponse(
+            f"/reports/{report_id}?message=report_email_needs_confirm", status_code=303
+        )
+    try:
+        report = tech_report.get_report(conn, report_id)
+    except LookupError:
+        return RedirectResponse("/reports?message=report_not_found", status_code=303)
+    allowed, reason = tech_report.send_available(conn, settings, report, clock.now_iso())
+    if not allowed:
+        return RedirectResponse(f"/reports/{report_id}?message={reason}", status_code=303)
+
+    journal = journal_for(conn, settings)
+    notification_id, created = tech_report.enqueue_send(
+        conn, journal, clock, report_id, request_id
+    )
+    if not created:
+        return RedirectResponse(
+            f"/reports/{report_id}?message=report_email_duplicate", status_code=303
+        )
+    journal.audit("report.email_send", entity="tech_report", entity_id=str(report_id))
+    try:
+        notify.process_queue(conn, settings, journal, clock)
+    except Exception:  # noqa: BLE001 — сбой очереди не должен ломать экран отчёта
+        journal.tech(
+            "error", MODULE, "notify.queue_failed",
+            "Сбой обработки очереди уведомлений после ручной отправки отчёта",
+            {"report_id": report_id, "notification_id": notification_id},
+        )
+    state = tech_report.manual_send_state(conn, report_id)
+    status = str(state["status"]) if state is not None else notify.STATUS_QUEUED
+    message = SEND_RESULT_MESSAGES.get(status, "report_email_queued")
+    return RedirectResponse(f"/reports/{report_id}?message={message}", status_code=303)
 
 
 @router.get("/reports/{report_id}/download")

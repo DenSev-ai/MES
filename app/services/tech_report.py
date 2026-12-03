@@ -30,6 +30,8 @@ from ..infra.logging import Journal
 from ..infra.project_size import format_report, measure_project
 from ..infra.storage import storage_status
 from ..modules import module_report
+from . import job_runs
+from . import notify
 from .business import get_setting
 from .notify import build_adapters
 from .notify import STATUS_FALLBACK, STATUS_FAILED, STATUS_SENT, STATUS_UNCERTAIN
@@ -44,6 +46,8 @@ DEFAULT_WEEKDAY = "mon"
 KEEP_DAYS = 15
 MODULE = "MOD-JOURNAL"
 EMAIL_SUBJECT = "MES: технический отчёт за период {start} — {end}"
+SEND_REQUEST_MIN_LENGTH = 8
+SEND_REQUEST_MAX_LENGTH = 64
 
 WEEKDAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 STATUS_TITLES = {
@@ -89,6 +93,30 @@ def report_schedule(conn: sqlite3.Connection) -> tuple[str, int, int]:
 
 def email_subject(period_start: date, period_end: date) -> str:
     return EMAIL_SUBJECT.format(start=period_start.isoformat(), end=period_end.isoformat())
+
+
+def retention_notice(period_start: date, generated_at: str) -> list[str]:
+    """Отмечает недоступную детализацию, если период длиннее срока хранения.
+
+    История запусков и записи очереди хранятся 15 календарных дней (MES-D241,
+    MES-D242). Недостающие данные не восстанавливаются и не додумываются:
+    отчёт прямо указывает, с какого момента детализация отсутствует.
+    """
+    try:
+        generated = datetime.fromisoformat(str(generated_at).replace("Z", "+00:00"))
+    except ValueError:
+        return []
+    if generated.tzinfo is None:
+        generated = generated.replace(tzinfo=timezone.utc)
+    cutoff = (generated - timedelta(days=job_runs.KEEP_DAYS)).astimezone(MSK)
+    period_begin = datetime.combine(period_start, time(0, 0), tzinfo=MSK)
+    if period_begin >= cutoff:
+        return []
+    return [
+        f"  - Детализация до {cutoff.date().isoformat()} недоступна: история запусков"
+        f" и очередь уведомлений хранятся {job_runs.KEEP_DAYS} календарных дней."
+        " Недостающие данные не восстанавливаются и не оцениваются."
+    ]
 
 
 def _job_lines(conn: sqlite3.Connection, start_iso: str, end_iso: str) -> list[str]:
@@ -326,6 +354,7 @@ def build_body(
         f"Тип: {'догоняющий (сводный за пропущенный период)' if catch_up else 'плановый'}",
         "",
         "1. Плановые задачи",
+        *retention_notice(period_start, generated_at),
         *_job_lines(conn, start_iso, end_iso),
         "",
         "2. Ошибки и сбои",
@@ -415,6 +444,107 @@ def _size_details(measurement: dict[str, object]) -> str:
         ensure_ascii=False,
         sort_keys=True,
     )
+
+
+def send_event_id(report_id: int, request_id: str) -> str:
+    """Ключ дедупликации ручной отправки: отчёт и подтверждение формы (MES-D242)."""
+    return f"{notify.REPORT_EVENT_PREFIX}:{int(report_id)}:{request_id}"
+
+
+def new_send_request_id() -> str:
+    """Одноразовый идентификатор подтверждения: новое подтверждение — новый ключ."""
+    import secrets as pysecrets
+
+    return pysecrets.token_hex(16)
+
+
+def send_request_valid(request_id: str | None) -> bool:
+    """Проверяет идентификатор подтверждения: hex, разумная длина."""
+    value = (request_id or "").strip().lower()
+    if not SEND_REQUEST_MIN_LENGTH <= len(value) <= SEND_REQUEST_MAX_LENGTH:
+        return False
+    return all(symbol in "0123456789abcdef" for symbol in value)
+
+
+def report_expired(report: sqlite3.Row | dict[str, Any], now_iso: str) -> bool:
+    """Срок хранения отчёта истёк: отправка запрещена."""
+    return str(report["expires_at"]) < str(now_iso)
+
+
+def send_available(
+    conn: sqlite3.Connection,
+    settings: Settings,
+    report: sqlite3.Row | None,
+    now_iso: str,
+) -> tuple[bool, str]:
+    """Ручная отправка: отчёт есть, срок не истёк, SMTP настроен и включён.
+
+    Возвращает признак доступности и причину отказа в виде ключа сообщения.
+    """
+    if report is None:
+        return False, "report_not_found"
+    if report_expired(report, now_iso):
+        return False, "report_email_expired"
+    if not notify.channel_status(conn, settings)["email"]["ready"]:
+        return False, "report_email_disabled"
+    return True, ""
+
+
+def manual_send_state(conn: sqlite3.Connection, report_id: int) -> sqlite3.Row | None:
+    """Последняя запись очереди по ручной отправке отчёта (без значений секретов)."""
+    return fetch_one(
+        conn,
+        "SELECT * FROM notification WHERE event_id LIKE ? ORDER BY id DESC LIMIT 1",
+        (f"{notify.REPORT_EVENT_PREFIX}:{int(report_id)}:%",),
+    )
+
+
+def enqueue_send(
+    conn: sqlite3.Connection,
+    journal: Journal,
+    clock: Clock,
+    report_id: int,
+    request_id: str,
+) -> tuple[int, bool]:
+    """Ставит отчёт в очередь уведомлений после подтверждения оператора (MES-D242).
+
+    Повторная передача того же подтверждения (двойной клик) не создаёт вторую
+    запись: ключ дедупликации — отчёт и идентификатор подтверждения. Каждая
+    осознанная повторная отправка требует новой формы и нового подтверждения.
+    """
+    row = get_report(conn, report_id)
+    subject = email_subject(
+        date.fromisoformat(row["period_start"]), date.fromisoformat(row["period_end"])
+    )
+    payload = {
+        "subject": subject,
+        "text": str(row["body"]),
+        "report_id": str(int(report_id)),
+        "period": f"{row['period_start']} — {row['period_end']}",
+    }
+    notification_id, created = notify.enqueue(
+        conn,
+        event_id=send_event_id(report_id, request_id),
+        type=notify.TYPE_REPORT_EMAIL,
+        severity=notify.NORMAL,
+        channel="email",
+        payload=payload,
+        now_iso=clock.now_iso(),
+    )
+    if created:
+        with transaction(conn):
+            conn.execute(
+                "UPDATE tech_report SET email_status = 'queued', email_error = NULL WHERE id = ?",
+                (int(report_id),),
+            )
+        journal.tech(
+            "info",
+            MODULE,
+            "journal.report_email_queued",
+            "Ручная отправка технического отчёта поставлена в очередь",
+            {"report_id": int(report_id), "notification_id": notification_id},
+        )
+    return notification_id, created
 
 
 def deliver_email(

@@ -12,7 +12,7 @@
   </form>
   {% if reports %}
   <table>
-    <thead><tr><th>ID</th><th>Период</th><th>Сформирован</th><th>Тип</th><th>Почта</th><th>Хранить до</th><th></th></tr></thead>
+    <thead><tr><th>ID</th><th>Период</th><th>Сформирован</th><th>Тип</th><th>Почта</th><th>Ручная отправка</th><th>Хранить до</th><th></th></tr></thead>
     <tbody>
     {% for item in reports %}
       <tr>
@@ -21,6 +21,8 @@
         <td>{{ item["generated_at"][:16]|replace("T", " ") }}</td>
         <td>{{ "догоняющий" if item["catch_up"] else "плановый" }}</td>
         <td>{{ item["email_title"] }}</td>
+        <td>{% if item["manual_state"] %}{{ item["manual_state"] }}
+          <span class="muted">{{ item["manual_at"][:16]|replace("T", " ") }}</span>{% else %}—{% endif %}</td>
         <td>{{ item["expires_at"][:10] }}</td>
         <td><a href="/reports/{{ item['id'] }}">Открыть</a> ·
             <a href="/reports/{{ item['id'] }}/download">Скачать</a></td>

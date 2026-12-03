@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..infra.clock import Clock
@@ -20,6 +20,12 @@ STATUS_RUNNING = "running"
 STATUS_OK = "ok"
 STATUS_FAILED = "failed"
 STATUS_SKIPPED = "skipped"
+
+# Срок хранения строк истории запусков — 15 календарных дней (MES-D242).
+# Сроки уведомлений, технических журналов (30 дней), резервных копий и
+# бизнес-данных этим правилом не меняются.
+KEEP_DAYS = 15
+MODULE = "MOD-JOURNAL"
 
 
 def start_run(
@@ -115,6 +121,39 @@ def settings_changes_for_period(
         " WHERE at >= ? AND at < ? ORDER BY at, id",
         (start_iso, end_iso),
     )
+
+
+def retention_cutoff(clock: Clock, keep_days: int = KEEP_DAYS) -> str:
+    """Граница хранения истории запусков в UTC: строки раньше неё удаляются."""
+    return (clock.now_utc() - timedelta(days=int(keep_days))).isoformat(timespec="seconds")
+
+
+def purge_expired(
+    conn: sqlite3.Connection,
+    clock: Clock,
+    journal: Any | None = None,
+    *,
+    keep_days: int = KEEP_DAYS,
+) -> int:
+    """Удаляет строки `job_run` старше 15 календарных дней (MES-D242).
+
+    Граница включительная в пользу сохранения: строка, которой ровно 15 дней,
+    остаётся, удаляются только более старые. Очистка идемпотентна (повторный
+    запуск ничего не удаляет), выполняется одной транзакцией и не затрагивает
+    другие таблицы. Запускается в существующем процессе MES после догоняющих
+    задач, отдельной службы нет.
+    """
+    cutoff = retention_cutoff(clock, keep_days)
+    count = purge_old_runs(conn, cutoff)
+    if count and journal is not None:
+        journal.tech(
+            "info",
+            MODULE,
+            "job.history_purged",
+            "Удалена история запусков по сроку хранения",
+            {"count": count, "keep_days": int(keep_days)},
+        )
+    return count
 
 
 def purge_old_runs(conn: sqlite3.Connection, before_iso: str) -> int:

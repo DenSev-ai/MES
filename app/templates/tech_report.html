@@ -12,7 +12,26 @@
     хранить до {{ report["expires_at"][:10] }}
   </p>
   {% if report["email_error"] %}<p class="muted">Ошибка доставки: {{ report["email_error"] }}</p>{% endif %}
+  {% if manual_state %}
+  <p class="muted">Ручная отправка: {{ manual_state["state"] }} ·
+    {{ manual_state["at"][:16]|replace("T", " ") }}{% if manual_state["next_attempt_at"] %} ·
+    повтор {{ manual_state["next_attempt_at"][:16]|replace("T", " ") }}{% endif %}{% if manual_state["error_code"] %} ·
+    <span class="muted">{{ manual_state["error_code"] }}</span>{% endif %}</p>
+  {% endif %}
   <pre class="pre-text">{{ report["body"] }}</pre>
+  {% if send_allowed %}
+  <form method="post" action="/reports/{{ report['id'] }}/send">
+    {{ csrf_field(request) }}
+    <input type="hidden" name="send_request_id" value="{{ send_request_id }}">
+    <p class="muted">Получатель: {{ send_recipient }} · период {{ report["period_start"] }} — {{ report["period_end"] }}.
+      Письмо проходит через очередь уведомлений: при временной ошибке назначается один повтор через 10 минут,
+      при неопределённом результате автоматического повтора нет.</p>
+    <p><label><input type="checkbox" name="confirm" value="1"> подтверждаю отправку отчёта по электронной почте</label></p>
+    <button type="submit">Отправить отчёт</button>
+  </form>
+  {% else %}
+  <p class="muted">Ручная отправка недоступна: {{ send_reason }}</p>
+  {% endif %}
   <p class="actions">
     <a href="/reports/{{ report['id'] }}/download">Скачать текстом</a>
     <a href="/reports">Назад к отчётам</a>

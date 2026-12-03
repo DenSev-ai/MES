@@ -61,6 +61,9 @@ class SmtpEmailAdapter:
         self.config = config
         self._password = password
         self._client_factory = client_factory or smtplib.SMTP_SSL
+        # Идентификатор последнего письма — только для протокола доставки;
+        # значение не содержит секретов и персональных данных (MES-D242).
+        self.last_message_id: str | None = None
 
     @property
     def configured(self) -> bool:
@@ -70,6 +73,7 @@ class SmtpEmailAdapter:
         if not self._password:
             return permanent("CHANNEL_NOT_CONFIGURED", "Пароль приложения SMTP не задан")
         message = build_message(self.config, subject, body)
+        self.last_message_id = str(message["Message-ID"]) if message["Message-ID"] else None
         payload = message.as_string()
         request_sent = False
         try:

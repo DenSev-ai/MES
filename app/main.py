@@ -17,7 +17,7 @@ from .infra.db import connect
 from .infra.logging import Journal
 from .infra.migrate import apply_migrations
 from .scheduler import build_scheduler, catch_up, schedule_queue_wakeup
-from .services import notify, tech_report
+from .services import job_runs, notify, tech_report
 from .services.ai import ensure_key_import
 from .services.backup import cleanup_verify_temp, pre_migration_backup
 from .web.ai import router as ai_router
@@ -65,6 +65,10 @@ async def lifespan(app: FastAPI):
         if executed:
             journal.tech("info", "MOD-SETTINGS", "job.catch_up",
                          f"Догоняющий запуск: {', '.join(executed)}")
+        # Срок хранения истории запусков — 15 календарных дней (MES-D242).
+        # Очистка идёт после догоняющих задач и догоняющего отчёта, чтобы не
+        # удалить историю до её использования.
+        job_runs.purge_expired(conn, clock, journal)
         try:
             stats = notify.process_queue(conn, settings, journal, clock)
         except Exception:  # noqa: BLE001 — очередь не должна блокировать запуск MES
