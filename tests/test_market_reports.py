@@ -4,17 +4,21 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from app.domain.market import LIMIT_SOURCES
 from app.services.ai import AiBlockedPii
 from app.services.business import create_business, create_owner
 from app.services.market import (
     add_source,
     build_monthly_report,
     build_weekly_report,
+    ensure_weekly_report,
     get_report,
     list_reports,
     run_market_monthly,
+    run_weekly,
     save_snapshot,
     set_status,
+    week_key,
 )
 from app.services.retention import purge_expired
 
@@ -124,6 +128,52 @@ def test_weekly_report_ai_blocked_note(conn, clock, monkeypatch):
     )
     report = get_report(conn, business_id, report_id)
     assert "проверкой персональных данных" in report["body"]
+
+
+def test_weekly_report_is_separate_for_each_business(conn, clock):
+    first_business = _business(conn, clock, name="Первый бизнес")
+    second_business = _business(conn, clock, name="Второй бизнес")
+    _source(conn, clock, first_business)
+    _source(conn, clock, second_business)
+    period = {"period_start": "2026-11-16", "period_end": "2026-11-22"}
+
+    first_id, first_created = ensure_weekly_report(
+        conn, first_business, **period, now_iso=clock.now_iso()
+    )
+    second_id, second_created = ensure_weekly_report(
+        conn, second_business, **period, now_iso=clock.now_iso()
+    )
+
+    assert first_created is True
+    assert second_created is True
+    assert first_id != second_id
+    assert len(list_reports(conn, first_business, kind="weekly")) == 1
+    assert len(list_reports(conn, second_business, kind="weekly")) == 1
+
+
+def test_weekly_report_not_duplicated_after_limit_reached(conn, clock, journal):
+    business_id = _business(conn, clock)
+    _source(conn, clock, business_id)
+    conn.execute(
+        "INSERT INTO research_usage (business_id, week_start, sources_used, queries_used,"
+        " minutes_used) VALUES (?,?,?,?,?)",
+        (business_id, week_key(clock.now_iso()), LIMIT_SOURCES, 0, 0),
+    )
+    stopped = run_weekly(conn, business_id, now_iso=clock.now_iso(), journal=journal)
+    assert stopped["stopped"] is True
+
+    period = {"period_start": "2026-11-16", "period_end": "2026-11-22"}
+    first_id, first_created = ensure_weekly_report(
+        conn, business_id, **period, now_iso=clock.now_iso(), journal=journal
+    )
+    second_id, second_created = ensure_weekly_report(
+        conn, business_id, **period, now_iso=clock.now_iso(), journal=journal
+    )
+
+    assert first_created is True
+    assert second_created is False
+    assert second_id == first_id
+    assert len(list_reports(conn, business_id, kind="weekly")) == 1
 
 
 def test_monthly_report_and_single_report_per_month(conn, clock, journal):

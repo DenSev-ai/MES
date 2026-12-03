@@ -10,7 +10,12 @@ from app.adapters.web_fetch import FetchResult
 from app.infra.clock import MSK
 from app.scheduler import catch_up, planned_times, weekly_planned
 from app.services.business import create_business, create_owner
-from app.services.market import add_source, list_reports, list_sources
+from app.services.market import (
+    add_source,
+    list_reports,
+    list_sources,
+    run_market_weekly,
+)
 
 MONDAY_1005 = datetime(2026, 11, 30, 7, 5, tzinfo=timezone.utc)  # 10:05 MSK, понедельник
 
@@ -60,6 +65,18 @@ def test_weekly_catch_up_runs_once(conn, settings, journal, clock):
 
     second = catch_up(conn, settings, journal, clock, market_transport=_transport())
     assert "job.market.weekly" not in second
+
+
+def test_weekly_run_twice_creates_single_report(conn, settings, journal, clock):
+    business_id = _business(conn, clock)
+    add_source(conn, business_id, "https://example.com/news", now_iso=clock.now_iso())
+
+    assert run_market_weekly(conn, clock, journal, transport=_transport()) == [business_id]
+    assert run_market_weekly(conn, clock, journal, transport=_transport()) == [business_id]
+
+    weekly = list_reports(conn, business_id, kind="weekly")
+    assert len(weekly) == 1
+    assert weekly[0]["period_start"] == "2026-11-16"
 
 
 def test_monthly_catch_up_creates_single_report(conn, settings, journal, clock):

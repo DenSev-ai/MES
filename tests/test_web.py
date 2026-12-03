@@ -154,6 +154,87 @@ def test_market_source_and_report_flow(client: TestClient):
     assert "проверенный" in checked.text
 
 
+def test_market_weekly_run_does_not_create_duplicate(client: TestClient, monkeypatch):
+    """Повторный запуск /market/run за ту же неделю не создаёт второй отчёт."""
+    from datetime import date
+
+    from app.domain.market import week_bounds
+    from app.infra.clock import clock
+    from app.infra.db import connect
+    from app.services.business import get_active_business, set_active_business
+    from app.services.market import find_report, list_reports
+
+    # Сеть не опрашивается: подменяется только проверка источников.
+    monkeypatch.setattr(
+        "app.web.market.run_weekly", lambda *args, **kwargs: {"checked": 1}
+    )
+    conn = connect(settings.db_path)
+    previous_active = get_active_business(conn)
+    previous_active_id = None if previous_active is None else int(previous_active["id"])
+    try:
+        # Отдельный бизнес: результат не зависит от порядка тестов модуля.
+        created = client.post(
+            "/businesses",
+            data={
+                "csrf_token": csrf_token(client),
+                "owner_name": "Владелец проверки дублей",
+                "owner_contact": "+7 900 555-66-77",
+                "name": "ДУБЛЬ-ОТЧЁТ",
+                "city": "Севастополь",
+                "activity": "Мониторинг рынка",
+                "retention_days": "30",
+            },
+            follow_redirects=True,
+        )
+        assert created.status_code == 200
+        assert "ДУБЛЬ-ОТЧЁТ" in created.text
+        active = get_active_business(conn)
+        assert active is not None and active["name"] == "ДУБЛЬ-ОТЧЁТ"
+        business_id = int(active["id"])
+
+        # Маршруту /market/run нужен активный источник текущего бизнеса.
+        added = client.post(
+            "/market/sources",
+            data={"csrf_token": csrf_token(client),
+                  "url": "https://example.com/duplicate-test"},
+            follow_redirects=True,
+        )
+        assert added.status_code == 200
+        assert "Источник добавлен" in added.text
+
+        monday, _sunday = week_bounds(date.fromisoformat(clock.today_iso()))
+        period_start = monday.isoformat()
+
+        first = client.post(
+            "/market/run", data={"csrf_token": csrf_token(client)}, follow_redirects=True
+        )
+        assert first.status_code == 200
+        assert "недельный отчёт сформирован" in first.text
+        first_report = find_report(
+            conn, business_id, kind="weekly", period_start=period_start
+        )
+        assert first_report is not None
+        report_id = int(first_report["id"])
+
+        second = client.post(
+            "/market/run", data={"csrf_token": csrf_token(client)}, follow_redirects=True
+        )
+        assert second.status_code == 200
+        assert "Отчёт за этот период уже существует" in second.text
+
+        same_period = [
+            row for row in list_reports(conn, business_id, kind="weekly")
+            if row["period_start"] == period_start
+        ]
+        assert len(same_period) == 1
+        assert int(same_period[0]["id"]) == report_id
+    finally:
+        # Прежний активный бизнес возвращается: следующие тесты модуля не зависят от этого.
+        if previous_active_id is not None:
+            set_active_business(conn, previous_active_id, clock.now_iso())
+        conn.close()
+
+
 def test_market_source_can_be_paused_and_resumed(client: TestClient):
     from app.infra.db import connect
 

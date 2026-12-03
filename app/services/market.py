@@ -587,7 +587,7 @@ def run_market_weekly(
         business_id = int(row["business_id"])
         run_weekly(conn, business_id, now_iso=clock.now_iso(), journal=journal,
                    transport=transport)
-        build_weekly_report(
+        ensure_weekly_report(
             conn, business_id,
             period_start=monday.isoformat(), period_end=sunday.isoformat(),
             now_iso=clock.now_iso(), catch_up=catch_up, settings=settings,
@@ -703,6 +703,52 @@ def build_weekly_report(
              "catch_up": bool(catch_up)},
         )
     return report_id
+
+
+def find_report(
+    conn: sqlite3.Connection, business_id: int, *, kind: str, period_start: str
+) -> sqlite3.Row | None:
+    """Возвращает существующий отчёт за период или None (без создания нового)."""
+    return fetch_one(
+        conn,
+        REPORT_SELECT + " WHERE business_id = ? AND kind = ? AND period_start = ?"
+        " ORDER BY id LIMIT 1",
+        (int(business_id), kind, period_start),
+    )
+
+
+def ensure_weekly_report(
+    conn: sqlite3.Connection,
+    business_id: int,
+    *,
+    period_start: str,
+    period_end: str,
+    now_iso: str,
+    catch_up: bool = False,
+    settings=None,
+    transport=None,
+    journal=None,
+) -> tuple[int, bool]:
+    """Недельный отчёт за период: существующий возвращается без дубля.
+
+    Возвращает идентификатор отчёта и признак создания нового. Старые отчёты
+    не удаляются, месячная защита от дублей не затрагивается.
+    """
+    existing = find_report(conn, business_id, kind="weekly", period_start=period_start)
+    if existing is not None:
+        if journal is not None:
+            journal.tech(
+                "info", "MOD-MARKET", "market.report_exists",
+                "Недельный отчёт за период уже существует",
+                {"business_id": int(business_id), "report_id": int(existing["id"])},
+            )
+        return int(existing["id"]), False
+    report_id = build_weekly_report(
+        conn, business_id,
+        period_start=period_start, period_end=period_end, now_iso=now_iso,
+        catch_up=catch_up, settings=settings, transport=transport, journal=journal,
+    )
+    return report_id, True
 
 
 def build_monthly_report(

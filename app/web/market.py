@@ -27,6 +27,7 @@ from ..services.market import (
     add_source,
     build_weekly_report,
     delete_source,
+    find_report,
     get_report,
     limits,
     list_reports,
@@ -141,16 +142,28 @@ def run_market_now(
     settings: Settings = Depends(get_settings),
     current_clock: Clock = Depends(get_clock),
 ):
-    """Ручная проверка источников и недельный отчёт (MES-D224)."""
+    """Ручная проверка источников и недельный отчёт (MES-D224).
+
+    Повторный запуск за ту же неделю не создаёт дубль: возвращается
+    существующий отчёт и сообщение о периоде.
+    """
     active = get_active_business(conn)
     if active is None:
         return RedirectResponse("/?message=business_required", status_code=303)
     business_id = int(active["id"])
     journal = journal_for(conn, settings)
     now_iso = current_clock.now_iso()
-    result = run_weekly(conn, business_id, now_iso=now_iso, journal=journal)
     today = date.fromisoformat(current_clock.today_iso())
     monday, sunday = week_bounds(today)
+    existing = find_report(
+        conn, business_id, kind="weekly", period_start=monday.isoformat()
+    )
+    if existing is not None:
+        report_id = int(existing["id"])
+        journal.audit("market.run", entity="market_report", entity_id=str(report_id),
+                      business_id=business_id)
+        return RedirectResponse("/market?message=run_exists", status_code=303)
+    result = run_weekly(conn, business_id, now_iso=now_iso, journal=journal)
     report_id = build_weekly_report(
         conn, business_id,
         period_start=monday.isoformat(), period_end=sunday.isoformat(),
