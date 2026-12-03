@@ -16,7 +16,8 @@ from .infra.clock import clock
 from .infra.db import connect
 from .infra.logging import Journal
 from .infra.migrate import apply_migrations
-from .scheduler import build_scheduler, catch_up
+from .scheduler import build_scheduler, catch_up, schedule_queue_wakeup
+from .services import notify, tech_report
 from .services.ai import ensure_key_import
 from .services.backup import cleanup_verify_temp, pre_migration_backup
 from .web.ai import router as ai_router
@@ -26,6 +27,7 @@ from .web.groups import router as groups_router
 from .web.inquiries import router as inquiries_router
 from .web.market import router as market_router
 from .web.materials import router as materials_router
+from .web.notify import router as notify_router
 from .web.routes import router
 from .web.security import install_security
 
@@ -49,6 +51,10 @@ async def lifespan(app: FastAPI):
             journal.tech("info", "MOD-SETTINGS", "schema.migrated",
                          f"Применены миграции: {', '.join(applied)}")
         cleanup_verify_temp(settings, journal)
+        # FR-10 (MES-D241): незавершённая отправка становится «неизвестной»,
+        # просроченные технические отчёты удаляются, очередь продолжает работу.
+        notify.recover_incomplete(conn, clock, journal)
+        tech_report.purge_expired(conn, clock, journal)
         if ensure_key_import(settings):
             journal.tech(
                 "info", "MOD-AI", "ai.key_imported",
@@ -59,12 +65,23 @@ async def lifespan(app: FastAPI):
         if executed:
             journal.tech("info", "MOD-SETTINGS", "job.catch_up",
                          f"Догоняющий запуск: {', '.join(executed)}")
+        try:
+            stats = notify.process_queue(conn, settings, journal, clock)
+        except Exception:  # noqa: BLE001 — очередь не должна блокировать запуск MES
+            journal.tech("error", "MOD-NOTIFY", "notify.queue_failed",
+                         "Сбой обработки очереди уведомлений при старте")
+        else:
+            if stats.get("processed"):
+                journal.tech("info", "MOD-NOTIFY", "notify.processed",
+                             "Обработана очередь уведомлений", stats)
     finally:
         conn.close()
 
     scheduler = build_scheduler(settings, clock)
     scheduler.start()
     app.state.scheduler = scheduler
+    # Пробуждение очереди на ближайшее время повтора (MES-D241).
+    schedule_queue_wakeup(settings, clock)
     try:
         yield
     finally:
@@ -84,3 +101,4 @@ app.include_router(materials_router)
 app.include_router(consent_router)
 app.include_router(analytics_router)
 app.include_router(market_router)
+app.include_router(notify_router)

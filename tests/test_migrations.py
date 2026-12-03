@@ -64,15 +64,18 @@ def seed_stage_two(conn: sqlite3.Connection, clock) -> dict[str, Any]:
 def test_migrations_create_agreed_schema(conn):
     tables = table_names(conn)
     views = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='view'")}
-    assert len(tables) == 35
+    assert len(tables) == 38
     assert "inquiry_event" in tables
     assert "study_group_schedule" in tables
     assert "material_publication" in tables
     assert "consent_mark" in tables
     assert "market_source" in tables
     assert "market_snapshot" in tables
+    assert "job_run" in tables
+    assert "setting_change" in tables
+    assert "tech_report" in tables
     assert "v_group_fill" in views
-    assert schema_version(conn) == 10
+    assert schema_version(conn) == 11
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
 
 
@@ -97,6 +100,7 @@ def test_migrations_are_idempotent(settings):
             "0004_group_schedule.sql", "0005_group_attributes.sql",
             "0006_direction_defaults.sql", "0007_materials_approval.sql",
             "0008_consent_marks.sql", "0009_market_sources.sql", "0010_market_report_review.sql",
+            "0011_notifications_and_reports.sql",
         ]
         assert second == []
     finally:
@@ -128,8 +132,9 @@ def test_upgrade_from_version_one_keeps_records_and_foreign_keys(tmp_path, clock
             "0004_group_schedule.sql", "0005_group_attributes.sql",
             "0006_direction_defaults.sql", "0007_materials_approval.sql",
             "0008_consent_marks.sql", "0009_market_sources.sql", "0010_market_report_review.sql",
+            "0011_notifications_and_reports.sql",
         ]
-        assert schema_version(connection) == 10
+        assert schema_version(connection) == 11
         assert connection.execute("SELECT count(*) FROM inquiry").fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM study_group").fetchone()[0] == 2
         assert [tuple(row) for row in connection.execute(
@@ -199,8 +204,9 @@ def test_before_migration_hook_gets_current_and_pending(tmp_path):
             "0004_group_schedule.sql", "0005_group_attributes.sql",
             "0006_direction_defaults.sql", "0007_materials_approval.sql",
             "0008_consent_marks.sql", "0009_market_sources.sql", "0010_market_report_review.sql",
+            "0011_notifications_and_reports.sql",
         ]
-        assert calls == [(0, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10))]
+        assert calls == [(0, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11))]
         assert pending_migrations(MIGRATIONS, schema_version(connection)) == []
     finally:
         connection.close()
@@ -242,7 +248,8 @@ def test_failed_migration_rolls_back_ddl_and_version(tmp_path):
             "0004_group_schedule.sql", "0005_group_attributes.sql",
             "0006_direction_defaults.sql", "0007_materials_approval.sql",
             "0008_consent_marks.sql", "0009_market_sources.sql", "0010_market_report_review.sql",
+            "0011_notifications_and_reports.sql",
         ]
-        assert schema_version(connection) == 10
+        assert schema_version(connection) == 11
     finally:
         connection.close()

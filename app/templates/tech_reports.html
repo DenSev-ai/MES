@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}MES — технические отчёты{% endblock %}
+{% block content %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+<section class="card">
+  <h2>Технические отчёты</h2>
+  <p class="muted">Отчёт формируется {{ schedule[0] }} в {{ "%02d:%02d"|format(schedule[1], schedule[2]) }} MSK
+    за предыдущую полную неделю. Хранение — {{ keep_days }} календарных дней; журналы хранятся 30 дней.</p>
+  <form method="post" action="/reports/run">
+    {{ csrf_field(request) }}
+    <button type="submit">Сформировать отчёт за прошлую неделю</button>
+  </form>
+  {% if reports %}
+  <table>
+    <thead><tr><th>ID</th><th>Период</th><th>Сформирован</th><th>Тип</th><th>Почта</th><th>Хранить до</th><th></th></tr></thead>
+    <tbody>
+    {% for item in reports %}
+      <tr>
+        <td>{{ item["id"] }}</td>
+        <td>{{ item["period_start"] }} — {{ item["period_end"] }}</td>
+        <td>{{ item["generated_at"][:16]|replace("T", " ") }}</td>
+        <td>{{ "догоняющий" if item["catch_up"] else "плановый" }}</td>
+        <td>{{ item["email_title"] }}</td>
+        <td>{{ item["expires_at"][:10] }}</td>
+        <td><a href="/reports/{{ item['id'] }}">Открыть</a> ·
+            <a href="/reports/{{ item['id'] }}/download">Скачать</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p>Отчётов пока нет.</p>
+  {% endif %}
+</section>
+{% endblock %}

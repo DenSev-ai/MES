@@ -1,8 +1,13 @@
-"""Планировщик регулярных задач (MES-D106, MES-D108, MES-D086, MES-D210).
+"""Планировщик регулярных задач (MES-D106, MES-D108, MES-D086, MES-D210, MES-D241).
 
 Резервные копии и уничтожение данных выполняются по расписанию;
-первое число месяца формируется сверка показателя успеха.
-Напоминание о занятости выдаётся при открытии экрана групп (MES-D131).
+первое число месяца формируется сверка показателя успеха и месячный обзор;
+по понедельникам формируется недельный технический отчёт (11:00 MSK).
+Очередь уведомлений обрабатывается одноразовыми пробуждениями на время
+следующей попытки: постоянного частого опроса нет. Каждый запуск задачи
+пишется в историю `job_run`, критический сбой задачи становится срочным
+событием. Напоминание о занятости выдаётся при открытии экрана групп
+(MES-D131).
 """
 
 from __future__ import annotations
@@ -10,23 +15,31 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, time as dt_time, timedelta
-from pathlib import Path
+from typing import Callable
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
 
 from .config import Settings
 from .infra.clock import Clock, clock as default_clock
 from .infra.db import connect, fetch_one, transaction
 from .infra.logging import Journal
-from .services.backup import create_backup
+from .services import alerts, job_runs, notify, tech_report
 from .services.analytics import run_monthly_checks
+from .services.backup import create_backup
 from .services.market import run_market_monthly, run_market_weekly
 from .services.retention import purge_expired
 
 MSK = ZoneInfo("Europe/Moscow")
 OCCUPANCY_REMINDER = "job.occupancy_reminder"
+REPORT_JOB = tech_report.JOB_REPORT
+QUEUE_JOB = "job.notify.queue"
+MODULE = "MOD-SETTINGS"
+
+# Ссылка на планировщик нужна для одноразового пробуждения очереди.
+_scheduler_handle: BackgroundScheduler | None = None
 
 
 @dataclass(frozen=True)
@@ -49,7 +62,9 @@ MONTHLY_JOBS: tuple[JobSpec, ...] = (
 
 WEEKLY_JOBS: tuple[JobSpec, ...] = (
     JobSpec("job.market.weekly", 10, 0, "Мониторинг конкурентов"),
+    JobSpec(REPORT_JOB, 11, 0, "Еженедельный технический отчёт"),
 )
+
 
 
 def claim_occupancy_reminder(conn: sqlite3.Connection, clock: Clock) -> bool:
@@ -71,12 +86,62 @@ def claim_occupancy_reminder(conn: sqlite3.Connection, clock: Clock) -> bool:
     return result.rowcount == 1
 
 
+def execute_job(
+    conn: sqlite3.Connection,
+    journal: Journal,
+    clock: Clock,
+    job_id: str,
+    action: Callable[[], None],
+    *,
+    catch_up: bool = False,
+    planned_at: str | None = None,
+    period_start: str | None = None,
+    period_end: str | None = None,
+) -> bool:
+    """Выполняет задачу с записью в историю; сбой не ломает планировщик.
+
+    Критический сбой запланированной задачи становится срочным событием
+    (MES-D241, категория 3) и остаётся в «Требует внимания».
+    """
+    run_id = job_runs.start_run(
+        conn, job_id, clock, planned_at=planned_at, catch_up=catch_up,
+        period_start=period_start, period_end=period_end,
+    )
+    try:
+        action()
+    except Exception as exc:  # noqa: BLE001 — задача не должна останавливать планировщик
+        code = type(exc).__name__
+        job_runs.finish_run(conn, run_id, job_runs.STATUS_FAILED, clock, error_code=code)
+        journal.tech(
+            "error", MODULE, "job.failed", f"Сбой запланированной задачи {job_id}",
+            {"error": code, "catch_up": bool(catch_up)},
+        )
+        alerts.job_failed(conn, journal, clock, job_id=job_id, error_code=code)
+        return False
+    job_runs.finish_run(conn, run_id, job_runs.STATUS_OK, clock)
+    return True
+
+
+def _drain_queue(conn: sqlite3.Connection, settings: Settings, journal: Journal, clock: Clock) -> None:
+    """Обрабатывает готовые уведомления после задачи (сетевой сбой не критичен)."""
+    try:
+        notify.process_queue(conn, settings, journal, clock)
+    except Exception as exc:  # noqa: BLE001 — очередь не должна ломать задачу
+        journal.tech("error", MODULE, "notify.queue_failed",
+                     "Сбой обработки очереди уведомлений", {"error": type(exc).__name__})
+
+
 def _run_backup(settings: Settings, clock: Clock) -> None:
     conn = connect(settings.db_path)
     try:
         journal = Journal(conn, settings.logs_dir, clock)
-        create_backup(conn, settings, journal, clock, kind="daily")
-        _mark_done(conn, "job.backup.daily", clock)
+        ok = execute_job(
+            conn, journal, clock, "job.backup.daily",
+            lambda: create_backup(conn, settings, journal, clock, kind="daily"),
+        )
+        if ok:
+            _mark_done(conn, "job.backup.daily", clock)
+        _drain_queue(conn, settings, journal, clock)
     finally:
         conn.close()
 
@@ -85,8 +150,14 @@ def _run_retention(settings: Settings, clock: Clock) -> None:
     conn = connect(settings.db_path)
     try:
         journal = Journal(conn, settings.logs_dir, clock)
-        purge_expired(conn, journal, clock, settings.files_dir)
-        _mark_done(conn, "job.retention.daily", clock)
+
+        def action() -> None:
+            purge_expired(conn, journal, clock, settings.files_dir)
+            alerts.check_storage_limit(conn, settings, journal, clock)
+
+        if execute_job(conn, journal, clock, "job.retention.daily", action):
+            _mark_done(conn, "job.retention.daily", clock)
+        _drain_queue(conn, settings, journal, clock)
     finally:
         conn.close()
 
@@ -96,8 +167,12 @@ def _run_analytics(settings: Settings, clock: Clock) -> None:
     conn = connect(settings.db_path)
     try:
         journal = Journal(conn, settings.logs_dir, clock)
-        run_monthly_checks(conn, journal, clock)
-        _mark_done(conn, "job.analytics.monthly", clock)
+        if execute_job(
+            conn, journal, clock, "job.analytics.monthly",
+            lambda: run_monthly_checks(conn, journal, clock),
+        ):
+            _mark_done(conn, "job.analytics.monthly", clock)
+        _drain_queue(conn, settings, journal, clock)
     finally:
         conn.close()
 
@@ -107,8 +182,12 @@ def _run_market(settings: Settings, clock: Clock) -> None:
     conn = connect(settings.db_path)
     try:
         journal = Journal(conn, settings.logs_dir, clock)
-        run_market_weekly(conn, clock, journal, settings=settings)
-        _mark_done(conn, "job.market.weekly", clock)
+        if execute_job(
+            conn, journal, clock, "job.market.weekly",
+            lambda: run_market_weekly(conn, clock, journal, settings=settings),
+        ):
+            _mark_done(conn, "job.market.weekly", clock)
+        _drain_queue(conn, settings, journal, clock)
     finally:
         conn.close()
 
@@ -118,16 +197,50 @@ def _run_market_monthly(settings: Settings, clock: Clock) -> None:
     conn = connect(settings.db_path)
     try:
         journal = Journal(conn, settings.logs_dir, clock)
-        run_market_monthly(conn, clock, journal, settings=settings)
-        _mark_done(conn, "job.market.monthly", clock)
+        if execute_job(
+            conn, journal, clock, "job.market.monthly",
+            lambda: run_market_monthly(conn, clock, journal, settings=settings),
+        ):
+            _mark_done(conn, "job.market.monthly", clock)
+        _drain_queue(conn, settings, journal, clock)
     finally:
         conn.close()
 
 
-def weekly_planned(now: datetime) -> datetime:
-    """Плановое время недельной задачи: понедельник 10:00 MSK, не позже текущего момента."""
+def _run_report(settings: Settings, clock: Clock, *, catch_up: bool = False) -> None:
+    """Недельный технический отчёт (MES-D055, MES-D241)."""
+    conn = connect(settings.db_path)
+    try:
+        journal = Journal(conn, settings.logs_dir, clock)
+        start, end = (
+            tech_report.catch_up_period(conn, clock.now_msk())
+            if catch_up
+            else tech_report.week_period(clock.now_msk())
+        )
+
+        def action() -> None:
+            tech_report.generate(
+                conn, settings, journal, clock,
+                catch_up=catch_up, period_start=start, period_end=end,
+            )
+            tech_report.purge_expired(conn, clock, journal)
+            alerts.check_storage_limit(conn, settings, journal, clock)
+
+        if execute_job(
+            conn, journal, clock, REPORT_JOB, action, catch_up=catch_up,
+            period_start=start.isoformat(), period_end=end.isoformat(),
+        ):
+            _mark_done(conn, REPORT_JOB, clock)
+        _drain_queue(conn, settings, journal, clock)
+    finally:
+        conn.close()
+
+
+
+def weekly_planned(now: datetime, hour: int = 10, minute: int = 0) -> datetime:
+    """Плановое время недельной задачи: понедельник, не позже текущего момента."""
     monday = now.date() - timedelta(days=now.weekday())
-    planned = datetime.combine(monday, dt_time(10, 0), tzinfo=MSK)
+    planned = datetime.combine(monday, dt_time(hour, minute), tzinfo=MSK)
     if now < planned:
         planned -= timedelta(days=7)
     return planned
@@ -162,10 +275,17 @@ def catch_up(
         last_success = row["last_success_at"] if row else None
         if last_success and last_success >= planned.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"):
             continue
-        if spec.job_id == "job.backup.daily":
-            create_backup(conn, settings, journal, clock, kind="daily")
-        elif spec.job_id == "job.retention.daily":
-            purge_expired(conn, journal, clock, settings.files_dir)
+
+        def daily_action(spec=spec) -> None:
+            if spec.job_id == "job.backup.daily":
+                create_backup(conn, settings, journal, clock, kind="daily")
+            elif spec.job_id == "job.retention.daily":
+                purge_expired(conn, journal, clock, settings.files_dir)
+                alerts.check_storage_limit(conn, settings, journal, clock)
+
+        if not execute_job(conn, journal, clock, spec.job_id, daily_action,
+                           catch_up=True, planned_at=planned.isoformat(timespec="seconds")):
+            continue
         _mark_done(conn, spec.job_id, clock)
         journal.tech("info", "MOD-SETTINGS", "job.catch_up", f"Выполнена пропущенная задача {spec.job_id}")
         executed.append(spec.job_id)
@@ -178,31 +298,116 @@ def catch_up(
         last_success = row["last_success_at"] if row else None
         if last_success and last_success >= planned.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"):
             continue
-        if spec.job_id == "job.market.monthly":
-            run_market_monthly(conn, clock, journal, catch_up=True, settings=settings)
-        else:
-            run_monthly_checks(conn, journal, clock, catch_up=True)
+
+        def monthly_action(spec=spec) -> None:
+            if spec.job_id == "job.market.monthly":
+                run_market_monthly(conn, clock, journal, catch_up=True, settings=settings)
+            else:
+                run_monthly_checks(conn, journal, clock, catch_up=True)
+
+        if not execute_job(conn, journal, clock, spec.job_id, monthly_action,
+                           catch_up=True, planned_at=planned.isoformat(timespec="seconds")):
+            continue
         _mark_done(conn, spec.job_id, clock)
         journal.tech("info", "MOD-ANALYTICS", "job.catch_up",
                      f"Выполнена пропущенная задача {spec.job_id}", {"catch_up": True})
         executed.append(spec.job_id)
 
     for spec in WEEKLY_JOBS:
-        planned = weekly_planned(now_msk)
+        hour, minute = (
+            tech_report.report_schedule(conn)[1:] if spec.job_id == REPORT_JOB
+            else (spec.hour, spec.minute)
+        )
+        planned = weekly_planned(now_msk, hour, minute)
         row = fetch_one(conn, "SELECT last_success_at FROM job_state WHERE job_id = ?", (spec.job_id,))
         last_success = row["last_success_at"] if row else None
         if last_success and last_success >= planned.astimezone(ZoneInfo("UTC")).isoformat(timespec="seconds"):
             continue
-        run_market_weekly(conn, clock, journal, catch_up=True, transport=market_transport,
-                          settings=settings)
+        if spec.job_id == REPORT_JOB:
+            start, end = tech_report.catch_up_period(conn, now_msk)
+
+            def report_action(start=start, end=end) -> None:
+                tech_report.generate(conn, settings, journal, clock, catch_up=True,
+                                     period_start=start, period_end=end)
+                tech_report.purge_expired(conn, clock, journal)
+                alerts.check_storage_limit(conn, settings, journal, clock)
+
+            ok = execute_job(conn, journal, clock, spec.job_id, report_action, catch_up=True,
+                             planned_at=planned.isoformat(timespec="seconds"),
+                             period_start=start.isoformat(), period_end=end.isoformat())
+            module = "MOD-JOURNAL"
+        else:
+            ok = execute_job(
+                conn, journal, clock, spec.job_id,
+                lambda: run_market_weekly(conn, clock, journal, catch_up=True,
+                                          transport=market_transport, settings=settings),
+                catch_up=True, planned_at=planned.isoformat(timespec="seconds"),
+            )
+            module = "MOD-MARKET"
+        if not ok:
+            continue
         _mark_done(conn, spec.job_id, clock)
-        journal.tech("info", "MOD-MARKET", "job.catch_up",
+        journal.tech("info", module, "job.catch_up",
                      f"Выполнена пропущенная задача {spec.job_id}", {"catch_up": True})
         executed.append(spec.job_id)
     return executed
 
 
+def schedule_queue_wakeup(
+    settings: Settings, clock: Clock, *, delay_seconds: int | None = None
+) -> None:
+    """Одноразовое пробуждение очереди на время следующей попытки.
+
+    Постоянного частого опроса нет: планируется ровно один запуск, а следующий
+    назначается по фактическому `next_attempt_at` из базы.
+    """
+    scheduler = _scheduler_handle
+    if scheduler is None:
+        return
+    moment: str | None = None
+    try:
+        conn = connect(settings.db_path)
+        try:
+            moment = notify.next_attempt_at(conn)
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        moment = None
+    if moment:
+        try:
+            run_date = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+        except ValueError:
+            run_date = clock.now_utc() + timedelta(seconds=30)
+    elif delay_seconds is not None:
+        run_date = clock.now_utc() + timedelta(seconds=delay_seconds)
+    else:
+        return
+    scheduler.add_job(
+        lambda: queue_tick(settings, clock),
+        DateTrigger(run_date=run_date),
+        id=QUEUE_JOB,
+        replace_existing=True,
+    )
+
+
+def queue_tick(settings: Settings, clock: Clock) -> dict[str, int]:
+    """Обрабатывает очередь и назначает следующее одноразовое пробуждение."""
+    stats: dict[str, int] = {}
+    try:
+        conn = connect(settings.db_path)
+        try:
+            journal = Journal(conn, settings.logs_dir, clock)
+            stats = notify.process_queue(conn, settings, journal, clock)
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 — очередь не должна останавливать планировщик
+        stats = {}
+    schedule_queue_wakeup(settings, clock)
+    return stats
+
+
 def build_scheduler(settings: Settings, clock: Clock | None = None) -> BackgroundScheduler:
+    global _scheduler_handle
     clock = clock or default_clock
     scheduler = BackgroundScheduler(timezone=MSK)
     scheduler.add_job(
@@ -235,7 +440,28 @@ def build_scheduler(settings: Settings, clock: Clock | None = None) -> Backgroun
         id="job.market.monthly",
         replace_existing=True,
     )
+    weekday, hour, minute = _report_schedule(settings)
+    scheduler.add_job(
+        lambda: _run_report(settings, clock),
+        CronTrigger(day_of_week=weekday, hour=hour, minute=minute, timezone=MSK),
+        id=REPORT_JOB,
+        replace_existing=True,
+    )
+    _scheduler_handle = scheduler
+    schedule_queue_wakeup(settings, clock, delay_seconds=10)
     return scheduler
+
+
+def _report_schedule(settings: Settings) -> tuple[str, int, int]:
+    """Расписание отчёта из настроек (значение по умолчанию — Пн 11:00 MSK)."""
+    try:
+        conn = connect(settings.db_path)
+        try:
+            return tech_report.report_schedule(conn)
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return (tech_report.DEFAULT_WEEKDAY, tech_report.DEFAULT_HOUR, tech_report.DEFAULT_MINUTE)
 
 
 def planned_times(now: datetime | None = None) -> list[dict[str, object]]:

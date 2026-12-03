@@ -43,7 +43,7 @@ def csrf_token(client: TestClient) -> str:
 def test_health_reports_schema_version(client: TestClient):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json()["schema_version"] == 10
+    assert response.json()["schema_version"] == 11
 
 
 def test_dashboard_renders(client: TestClient):

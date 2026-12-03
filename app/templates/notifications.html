@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}MES — требует внимания{% endblock %}
+{% block content %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+
+<section class="card">
+  <h2>Требует внимания</h2>
+  <p class="muted">Срочные события видны здесь независимо от доставки Telegram (MES-D139).
+    Открытых событий: {{ open_attention }}.</p>
+  {% if urgent %}
+  <table>
+    <thead><tr><th>Дата</th><th>Событие</th><th>Сообщение</th><th>Telegram</th><th></th></tr></thead>
+    <tbody>
+    {% for item in urgent %}
+      <tr>
+        <td>{{ item["created_at"][:16]|replace("T", " ") }}</td>
+        <td><code>{{ item["type"] }}</code></td>
+        <td>{{ item["text"] }}</td>
+        <td>{{ item["state"] }}{% if item["error_code"] %} · <span class="muted">{{ item["error_code"] }}</span>{% endif %}</td>
+        <td>
+          {% if item["status"] in ("failed", "uncertain", "fallback") %}
+          <form method="post" action="/notifications/{{ item['id'] }}/retry">
+            {{ csrf_field(request) }}
+            <label><input type="checkbox" name="confirm" value="1"> подтверждаю (возможен дубль)</label>
+            <button type="submit">Повторить</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p>Срочных событий нет.</p>
+  {% endif %}
+</section>
+
+<section class="grid">
+  <div class="card">
+    <h2>Каналы</h2>
+    <table>
+      <thead><tr><th>Канал</th><th>Включён</th><th>Реквизиты</th><th>Состояние</th></tr></thead>
+      <tbody>
+      {% for key, item in channels.items() %}
+        <tr>
+          <td>{{ item["label"] }}</td>
+          <td>{{ "да" if item["enabled"] else "нет" }}</td>
+          <td>{{ "задан" if item["configured"] else "не задан" }}</td>
+          <td>{{ "готов" if item["ready"] else item["reason"] }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">Секреты вводятся только локально на этом ПК через защищённую
+      процедуру (MES-D102) и в интерфейсе не показываются.</p>
+    <form method="post" action="/notifications/settings">
+      {{ csrf_field(request) }}
+      <p>
+        <label><input type="checkbox" name="email_enabled" {% if channels["email"]["enabled"] %}checked{% endif %}> Электронная почта (несрочные и отчёты)</label>
+      </p>
+      <p>
+        <label><input type="checkbox" name="telegram_enabled" {% if channels["telegram"]["enabled"] %}checked{% endif %}> Telegram (срочные)</label>
+      </p>
+      <p class="muted">Технический отчёт: день недели, часы и минуты (MSK)</p>
+      <p>
+        <select name="report_weekday">
+          {% for day, title in [("mon","Понедельник"),("tue","Вторник"),("wed","Среда"),("thu","Четверг"),("fri","Пятница"),("sat","Суббота"),("sun","Воскресенье")] %}
+          <option value="{{ day }}" {% if schedule[0] == day %}selected{% endif %}>{{ title }}</option>
+          {% endfor %}
+        </select>
+        <input type="number" name="report_hour" min="0" max="23" value="{{ schedule[1] }}" size="3">
+        <input type="number" name="report_minute" min="0" max="59" value="{{ schedule[2] }}" size="3">
+      </p>
+      <button type="submit">Сохранить настройки</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Очередь</h2>
+    <p class="muted">Всего: {{ summary["total"] }} ·
+      ожидает {{ summary["queued"] }} · отправлено {{ summary["sent"] }} ·
+      ошибка {{ summary["failed"] }} · резерв {{ summary["fallback"] }} ·
+      неопределённый {{ summary["uncertain"] }}</p>
+    <form method="post" action="/notifications/process">
+      {{ csrf_field(request) }}
+      <button type="submit">Обработать очередь сейчас</button>
+    </form>
+    {% if queue %}
+    <table>
+      <thead><tr><th>Дата</th><th>Тип</th><th>Канал</th><th>Состояние</th><th>Попытки</th></tr></thead>
+      <tbody>
+      {% for item in queue %}
+        <tr>
+          <td>{{ item["created_at"][:16]|replace("T", " ") }}</td>
+          <td><code>{{ item["type"] }}</code></td>
+          <td>{{ item["channel_title"] }}</td>
+          <td>{{ item["state"] }}{% if item["next_attempt_at"] %} · {{ item["next_attempt_at"][:16]|replace("T", " ") }}{% endif %}</td>
+          <td>{{ item["attempts"] }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p>Записей нет.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

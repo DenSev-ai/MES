@@ -25,6 +25,7 @@ from ..infra.db import fetch_one, transaction
 from ..infra.logging import Journal
 from ..infra.migrate import MigrationError
 from ..infra.secrets import SecretStore, get_backup_passphrase
+from . import alerts
 from .business import get_setting, set_setting
 
 KEEP_DAILY = 14
@@ -166,6 +167,8 @@ def create_backup(
         _log_backup(conn, started, clock.now_iso(), "skipped_no_disk", 0)
         journal.tech("warning", "MOD-BACKUP", "backup.skipped",
                      "Внешний носитель резервных копий не подключён", {"dir": str(settings.backup_dir)})
+        # Пропуск обязательной копии — срочное событие (MES-D241, категория 1).
+        alerts.backup_target_unavailable(conn, journal, clock)
         return {"kind": "skipped_no_disk", "path": None}
 
     current = fingerprint(conn, settings.files_dir)
@@ -177,7 +180,17 @@ def create_backup(
     passphrase = get_backup_passphrase(SecretStore(settings.secrets_path))
     payload = build_payload(conn, settings, clock)
     target_path = _unique_path(settings.backup_dir / f"mes-{kind}-{clock.now_msk():%Y%m%d-%H%M%S}.mesbk")
-    target_path.write_bytes(encrypt_payload(payload, passphrase))
+    try:
+        target_path.write_bytes(encrypt_payload(payload, passphrase))
+    except OSError as exc:
+        _log_backup(conn, started, clock.now_iso(), "error", 1)
+        journal.tech("error", "MOD-BACKUP", "backup.write_failed",
+                     "Не удалось записать резервную копию", {"error": type(exc).__name__})
+        alerts.backup_error(conn, journal, clock, code="BACKUP_WRITE_ERROR")
+        no_space = getattr(exc, "errno", None) in (28, 112) or getattr(exc, "winerror", None) == 112
+        if no_space:
+            alerts.write_failed(conn, journal, clock, code="STORAGE_WRITE_FAILED")
+        raise BackupError("Не удалось записать резервную копию") from exc
     size = target_path.stat().st_size
     _log_backup(conn, started, clock.now_iso(), kind, 1, str(target_path), size)
     set_setting(conn, "backup.fingerprint", current, clock.now_iso())
@@ -267,8 +280,16 @@ def verify_archive(
         finally:
             restored.close()
         result = "ok" if integrity == "ok" else f"failed: {integrity}"
+    except Exception as exc:
+        # Ошибка проверки целостности копии — срочное событие (MES-D241, категория 2).
+        alerts.backup_verify_failed(
+            conn, journal, clock, code="VERIFY_ERROR", reason=type(exc).__name__
+        )
+        raise
     finally:
         temp_removed = _remove_verify_dir(settings, dest_dir)
+    if result != "ok":
+        alerts.backup_verify_failed(conn, journal, clock, code="VERIFY_FAILED", reason=str(result))
     details = json.dumps(
         {"integrity": integrity, "counts": counts, "temp_removed": temp_removed},
         ensure_ascii=False,

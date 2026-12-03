@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}MES — технический отчёт{% endblock %}
+{% block content %}
+{% if message %}<div class="banner">{{ messages.get(message, message) }}</div>{% endif %}
+<section class="card">
+  <h2>Технический отчёт за период</h2>
+  <p class="muted">
+    Период {{ report["period_start"] }} — {{ report["period_end"] }} ·
+    сформирован {{ report["generated_at"][:16]|replace("T", " ") }} ·
+    {{ "догоняющий" if report["catch_up"] else "плановый" }} ·
+    {{ email_title }} ·
+    хранить до {{ report["expires_at"][:10] }}
+  </p>
+  {% if report["email_error"] %}<p class="muted">Ошибка доставки: {{ report["email_error"] }}</p>{% endif %}
+  <pre class="pre-text">{{ report["body"] }}</pre>
+  <p class="actions">
+    <a href="/reports/{{ report['id'] }}/download">Скачать текстом</a>
+    <a href="/reports">Назад к отчётам</a>
+  </p>
+</section>
+{% endblock %}

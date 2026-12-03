@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .clock import Clock, clock as default_clock
+from .log_rotation import rotate_if_needed
 from .sanitize import sanitize_text
 
 
@@ -58,6 +59,9 @@ class Journal:
 
     def _append_file(self, record: dict[str, Any]) -> None:
         self.logs_dir.mkdir(parents=True, exist_ok=True)
+        # Ротация по 5 МБ с хранением 30 дней (ARCHITECTURE §13, MES-D241):
+        # активный журнал не теряется, другие файлы не затрагиваются.
+        rotate_if_needed(self.logs_dir, self.clock)
         line = json.dumps(record, ensure_ascii=False)
         with (self.logs_dir / "mes.log").open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")
